@@ -1949,5 +1949,33 @@
     "review_surfaces": [
       "packages/cloudflared.nix::version = \"<native value>\";"
     ]
+  },
+  {
+    "id": "blender-cycles-nvidia-support",
+    "owner": "desktop-integration",
+    "kind": "override",
+    "source": "modules/nixos/desktop.nix",
+    "source_paths": [
+      "modules/nixos/desktop.nix"
+    ],
+    "reason": "Enable packaged CUDA kernels, the OptiX backend and NVIDIA driver library discovery for Cycles GPU rendering. The default Blender package omits these build features.",
+    "upstream": {
+      "url": "https://github.com/NixOS/nixpkgs/blob/nixpkgs-unstable/pkgs/by-name/bl/blender/package.nix",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "A selected Blender package that provides working CUDA and OptiX rendering without this override.",
+      "regression": "Enumerate CUDA and OptiX devices on the NVIDIA workstation, disable CPU devices, and render a Cycles scene with each GPU backend while verifying the active device. Check the installed entrypoint after full-host activation.",
+      "requires_live": true
+    },
+    "classification": "supported",
+    "review_state": "required",
+    "enabled": "Selected by the shared NixOS desktop package list; hardware verification is separate from evaluation.",
+    "last_reviewed": "2026-11-02",
+    "evidence": "Pinned package gates CUDA binaries and OptiX on cudaSupport. The candidate built successfully and rendered 1024x1024 Cycles smoke scenes with a 128-sample limit on the NVIDIA GeForce RTX 5080 using CUDA and OptiX independently, with CPU render devices disabled and no LD_LIBRARY_PATH override. Cycles debug logs confirmed GPU path tracing on both backends. Full-host activation and installed-entrypoint results are recorded separately in controller receipts.",
+    "review_surfaces": [
+      "modules/nixos/desktop.nix::(toolPkgs.blender.override { cudaSupport = true; })"
+    ]
   }
 ]

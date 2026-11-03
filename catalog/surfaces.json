@@ -4828,5 +4828,11 @@
     "source": "scripts/unreal/engine.py",
     "type": "source",
     "owner": "unreal-engine"
+  },
+  "modules/nixos/desktop.nix::(toolPkgs.blender.override { cudaSupport = true; })": {
+    "source": "modules/nixos/desktop.nix",
+    "type": "declaration",
+    "anchor": "(toolPkgs.blender.override { cudaSupport = true; })",
+    "owner": "desktop-integration"
   }
 }

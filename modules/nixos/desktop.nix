@@ -2246,7 +2246,9 @@ in
       btrfs-progs
       ardour
       audacity
-      toolPkgs.blender
+      # Cycles needs CUDA kernels and the OptiX backend compiled into Blender;
+      # the default package cannot use the workstation's NVIDIA GPU to render.
+      (toolPkgs.blender.override { cudaSupport = true; })
       curl
       (pkgs.callPackage ../../packages/davinci-resolve.nix { })
       discordNvidia
