@@ -1642,7 +1642,7 @@
   {
     "id": "gaming-launchers",
     "name": "Native and Proton game entrypoints",
-    "purpose": "Keep declarative launchers and desktop entries for Battle.net, Guild Wars 2, Halo, Fantasy Grounds and Steam, plus explicit game-specific settings.",
+    "purpose": "Keep declarative launchers and desktop entries for Battle.net, Guild Wars 2, Halo, Fantasy Grounds and Steam, plus explicit game-specific settings and OBS Vulkan capture for Battle.net games.",
     "capability": "gaming",
     "platforms": [
       "nixos",

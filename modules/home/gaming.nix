@@ -140,6 +140,9 @@ let
       ''}
       export GAMEID=umu-battlenet
       export STORE=battlenet
+      # This launcher bypasses Steam's OBS capture environment. Enable the
+      # Vulkan hook for its games, while allowing OBS_VKCAPTURE=0 to opt out.
+      export OBS_VKCAPTURE="''${OBS_VKCAPTURE:-1}"
       # Xalia's Steam UI-navigation helper left live threads after its main
       # thread exited, keeping old launcher sessions alive. These games use
       # their own input; do not inject the optional Steam UI helper here.
