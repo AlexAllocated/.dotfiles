@@ -330,6 +330,34 @@
     "review_surfaces": []
   },
   {
+    "id": "patch-niri-window-rule-ignore-pointer",
+    "owner": "desktop-compositors",
+    "kind": "local",
+    "source": "patches/niri-window-rule-ignore-pointer.patch",
+    "source_paths": [
+      "patches/niri-window-rule-ignore-pointer.patch",
+      "modules/nixos/compositors.nix",
+      "wayland/niri.kdl"
+    ],
+    "reason": "Add an opt-in ignore-pointer window rule that bypasses both surface and activation hit testing for the mapped Wine tray helper. This prevents its invisible rectangle from stealing focus or blocking confined game pointer motion while retaining tray rendering and ordinary floating-window input.",
+    "upstream": {
+      "url": "https://github.com/niri-wm/niri",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "A selected upstream release or commit that provides equivalent selective pointer transparency without the local patch.",
+      "regression": "Build Niri without this patch and run the ignore-pointer layout regression matrix for true, false and unset rules, real and empty input regions, and fullscreen and windowed backgrounds. Verify the helper remains mapped and its tray icon works, mouse motion crosses its rectangle without losing game focus or audio, and normal floating windows remain interactive above fullscreen games.",
+      "requires_live": true
+    },
+    "classification": "supported",
+    "review_state": "required",
+    "enabled": "Referenced by native configuration; enabled only for wine-sni-bridge by its window rule.",
+    "last_reviewed": "2026-11-06",
+    "evidence": "Live inspection confirmed an empty X11 input region but a mapped Niri toplevel; source inspection found the tile activation fallback. Moving that helper to another workspace removed both the mouse obstacle and audio cutoff. Patched-compositor runtime acceptance remains separate.",
+    "review_surfaces": []
+  },
+  {
     "id": "patch-niri-window-rule-open-animation",
     "owner": "desktop-compositors",
     "kind": "local",
@@ -565,7 +593,7 @@
       "patches/wine-sni-bridge-niri.patch",
       "packages/wine-sni-bridge.nix"
     ],
-    "reason": "Keep the XEmbed host invisible and input-transparent while presenting Wine tray icons on Niri. The matching rule in wayland/niri.kdl prevents a tiled column when Satellite promotes the parentless helper to a toplevel.",
+    "reason": "Keep the XEmbed host invisible with an empty X11 input region while presenting Wine tray icons on Niri. The matching rule in wayland/niri.kdl prevents tiling and the separate Niri ignore-pointer patch bypasses its activation rectangle when Satellite promotes the parentless helper to a toplevel.",
     "upstream": {
       "url": "https://github.com/waliori/wine-sni-bridge",
       "tracking": "manual",

@@ -1,0 +1,278 @@
+diff --git a/docs/wiki/Configuration:-Window-Rules.md b/docs/wiki/Configuration:-Window-Rules.md
+index 48a5749..df47b1e 100644
+--- a/docs/wiki/Configuration:-Window-Rules.md
++++ b/docs/wiki/Configuration:-Window-Rules.md
+@@ -625,6 +625,13 @@ window-rule {
+ }
+ ```
+ 
++#### `ignore-pointer`
++
++Set `ignore-pointer true` to exclude a window, its pop-ups, and its decorations from pointer hit testing.
++Pointer input and focus-follows-mouse then reach the window underneath, even if the ignored window has an empty input region.
++The window stays mapped and rendered, and explicit keyboard or IPC focus remains available.
++This rule defaults to `false`; later matching rules can restore normal hit testing with `ignore-pointer false`.
++
+ #### `opacity`
+ 
+ Set the opacity of the window.
+diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
+index 77612ff..786a4fe 100644
+--- a/niri-config/src/lib.rs
++++ b/niri-config/src/lib.rs
+@@ -655,6 +655,26 @@ mod tests {
+             .unwrap()
+     }
+ 
++    #[test]
++    fn parse_ignore_pointer() {
++        let parsed = do_parse(
++            r#"
++            window-rule {}
++            window-rule { ignore-pointer true; }
++            window-rule { ignore-pointer false; }
++            "#,
++        );
++
++        assert_eq!(
++            parsed
++                .window_rules
++                .iter()
++                .map(|rule| rule.ignore_pointer)
++                .collect::<Vec<_>>(),
++            vec![None, Some(true), Some(false)]
++        );
++    }
++
+     #[test]
+     fn parse_on_xdg_activate() {
+         let parsed = do_parse(
+@@ -1837,9 +1857,11 @@ mod tests {
+                     open_focused: Some(
+                         true,
+                     ),
++                    open_animation: None,
+                     on_xdg_activate: Some(
+                         Ignore,
+                     ),
++                    ignore_pointer: None,
+                     min_width: None,
+                     min_height: None,
+                     max_width: None,
+diff --git a/niri-config/src/window_rule.rs b/niri-config/src/window_rule.rs
+index c2083f7..9bd7016 100644
+--- a/niri-config/src/window_rule.rs
++++ b/niri-config/src/window_rule.rs
+@@ -41,6 +41,8 @@ pub struct WindowRule {
+ 
+     // Rules applied dynamically.
+     #[knuffel(child, unwrap(argument))]
++    pub ignore_pointer: Option<bool>,
++    #[knuffel(child, unwrap(argument))]
+     pub min_width: Option<u16>,
+     #[knuffel(child, unwrap(argument))]
+     pub min_height: Option<u16>,
+diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
+index c7d94c5..0730422 100644
+--- a/src/layout/scrolling.rs
++++ b/src/layout/scrolling.rs
+@@ -3026,10 +3026,13 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                     scale,
+                     pos - col_pos,
+                 ) {
+-                    let hit = HitType::Activate {
+-                        is_tab_indicator: true,
+-                    };
+-                    return Some((col.tiles[idx].window(), hit));
++                    let window = col.tiles[idx].window();
++                    if window.rules().ignore_pointer != Some(true) {
++                        let hit = HitType::Activate {
++                            is_tab_indicator: true,
++                        };
++                        return Some((window, hit));
++                    }
+                 }
+             }
+ 
+diff --git a/src/layout/tests.rs b/src/layout/tests.rs
+index bb76044..86859b5 100644
+--- a/src/layout/tests.rs
++++ b/src/layout/tests.rs
+@@ -28,6 +28,7 @@ struct TestWindowInner {
+     parent_id: Cell<Option<usize>>,
+     bbox: Cell<Rectangle<i32, Logical>>,
+     initial_bbox: Rectangle<i32, Logical>,
++    input_region: Cell<Option<Rectangle<i32, Logical>>>,
+     requested_size: Cell<Option<Size<i32, Logical>>>,
+     // Emulates the window ignoring the compositor-provided size.
+     forced_size: Cell<Option<Size<i32, Logical>>>,
+@@ -81,6 +82,7 @@ impl TestWindow {
+             parent_id: Cell::new(params.parent_id),
+             bbox: Cell::new(params.bbox),
+             initial_bbox: params.bbox,
++            input_region: Cell::new(None),
+             requested_size: Cell::new(None),
+             forced_size: Cell::new(None),
+             min_size: params.min_max_size.0,
+@@ -164,8 +166,11 @@ impl LayoutElement for TestWindow {
+         (0, 0).into()
+     }
+ 
+-    fn is_in_input_region(&self, _point: Point<f64, Logical>) -> bool {
+-        false
++    fn is_in_input_region(&self, point: Point<f64, Logical>) -> bool {
++        self.0
++            .input_region
++            .get()
++            .is_some_and(|region| region.to_f64().contains(point))
+     }
+ 
+     fn request_size(
+diff --git a/src/layout/tests/fullscreen.rs b/src/layout/tests/fullscreen.rs
+index c8bda05..2f87581 100644
+--- a/src/layout/tests/fullscreen.rs
++++ b/src/layout/tests/fullscreen.rs
+@@ -689,3 +689,101 @@ fn floating_above_fullscreen_visibility_and_input() {
+         assert_eq!(ws.active_window().unwrap().id(), &1);
+     }
+ }
++
++#[test]
++fn ignore_pointer_floating_window_passes_input_to_window_below() {
++    for fullscreen in [false, true] {
++        for ignore_pointer in [None, Some(false), Some(true)] {
++            for has_input_region in [false, true] {
++                let options = Options {
++                    layout: niri_config::Layout {
++                        floating_above_fullscreen: true,
++                        ..Default::default()
++                    },
++                    ..Default::default()
++                };
++                let mut layout = check_ops_with_options(
++                    options,
++                    [
++                        Op::AddOutput(1),
++                        Op::AddWindow {
++                            params: TestWindowParams::new(1),
++                        },
++                        Op::MaximizeColumn,
++                        Op::SetFullscreenWindow {
++                            window: 1,
++                            is_fullscreen: fullscreen,
++                        },
++                        Op::AddWindow {
++                            params: TestWindowParams {
++                                // Open floating so a pending tiled size cannot replace 32x32.
++                                is_floating: true,
++                                bbox: Rectangle::from_size((32, 32).into()),
++                                rules: Some(ResolvedWindowRules {
++                                    ignore_pointer,
++                                    ..Default::default()
++                                }),
++                                ..TestWindowParams::new(2)
++                            },
++                        },
++                        Op::Communicate(1),
++                        Op::Communicate(2),
++                        Op::FocusWindow(1),
++                        Op::CompleteAnimations,
++                    ],
++                );
++                for (_, window) in layout.windows() {
++                    if *window.id() == 1 || has_input_region {
++                        window
++                            .0
++                            .input_region
++                            .set(Some(Rectangle::from_size(window.size())));
++                    }
++                }
++
++                let ws = layout.active_workspace().unwrap();
++                let (tile, pos) = ws.floating().tiles_with_render_positions().next().unwrap();
++                // Ignoring input does not unmap or hide the helper used for tray capture.
++                assert!(ws.is_floating_visible());
++                assert_eq!(tile.window().id(), &2);
++                assert_eq!(tile.window().size(), Size::from((32, 32)));
++                let local = Point::from((tile.tile_size().w / 2., tile.tile_size().h / 2.));
++                let point = pos + local;
++                let (window, hit) = ws.window_under(point).unwrap();
++                let ignored = ignore_pointer == Some(true);
++                assert_eq!(*window.id(), if ignored { 1 } else { 2 });
++                assert_eq!(
++                    matches!(hit, HitType::Input { .. }),
++                    ignored || has_input_region
++                );
++                assert_eq!(tile.hit(local).is_none(), ignored);
++                // The helper's upper-left resize area must not intercept the pointer either.
++                let resize_point = pos + Point::from((1., 1.));
++                let (resize_window, _) = ws.window_under(resize_point).unwrap();
++                assert_eq!(*resize_window.id(), if ignored { 1 } else { 2 });
++                let resize = ws.resize_edges_under(resize_point);
++                assert_eq!(
++                    resize,
++                    Some(if ignored {
++                        ResizeEdge::empty()
++                    } else {
++                        ResizeEdge::TOP | ResizeEdge::LEFT
++                    })
++                );
++                assert_eq!(ws.active_window().unwrap().id(), &1);
++
++                // The rule affects pointer hit testing, not explicit keyboard/IPC selection.
++                layout.activate_window(&2);
++                assert_eq!(
++                    layout
++                        .active_workspace()
++                        .unwrap()
++                        .active_window()
++                        .unwrap()
++                        .id(),
++                    &2
++                );
++            }
++        }
++    }
++}
+diff --git a/src/layout/tile.rs b/src/layout/tile.rs
+index db8ce67..88b4923 100644
+--- a/src/layout/tile.rs
++++ b/src/layout/tile.rs
+@@ -920,6 +920,12 @@ impl<W: LayoutElement> Tile<W> {
+     }
+ 
+     pub fn hit(&self, point: Point<f64, Logical>) -> Option<HitType> {
++        // Empty client input regions still have an activation rectangle. Skip both
++        // kinds of hit so an inputless helper cannot obscure the surface beneath it.
++        if self.window.rules().ignore_pointer == Some(true) {
++            return None;
++        }
++
+         let offset = self.bob_offset();
+         let point = point - offset;
+ 
+diff --git a/src/window/mod.rs b/src/window/mod.rs
+index 7865531..6c76357 100644
+--- a/src/window/mod.rs
++++ b/src/window/mod.rs
+@@ -79,6 +79,9 @@ pub struct ResolvedWindowRules {
+     /// What to do on xdg-activation requests.
+     pub on_xdg_activate: Option<OnXdgActivate>,
+ 
++    /// Whether to exclude the window from pointer input and activation hit testing.
++    pub ignore_pointer: Option<bool>,
++
+     /// Extra bound on the minimum window width.
+     pub min_width: Option<u16>,
+     /// Extra bound on the minimum window height.
+@@ -274,6 +277,10 @@ impl ResolvedWindowRules {
+                     resolved.on_xdg_activate = Some(x);
+                 }
+ 
++                if let Some(x) = rule.ignore_pointer {
++                    resolved.ignore_pointer = Some(x);
++                }
++
+                 if let Some(x) = rule.min_width {
+                     resolved.min_width = Some(x);
+                 }

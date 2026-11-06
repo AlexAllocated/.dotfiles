@@ -1024,6 +1024,7 @@
       "patches/mango-window-capture-repaint.patch",
       "patches/niri-floating-above-fullscreen.patch",
       "patches/niri-virtual-presentation-feedback.patch",
+      "patches/niri-window-rule-ignore-pointer.patch",
       "patches/niri-window-rule-open-animation.patch",
       "patches/noctalia-focus-existing-windows.patch",
       "patches/noctalia-hidden-audio-nodes.patch",
@@ -1040,6 +1041,7 @@
       "patches/mango-window-capture-repaint.patch",
       "patches/niri-floating-above-fullscreen.patch",
       "patches/niri-virtual-presentation-feedback.patch",
+      "patches/niri-window-rule-ignore-pointer.patch",
       "patches/niri-window-rule-open-animation.patch",
       "patches/noctalia-focus-existing-windows.patch",
       "patches/noctalia-hidden-audio-nodes.patch",
@@ -1058,12 +1060,14 @@
       "dotfiles-niri-output-follow.service",
       "dotfiles-niri-portal-ready.service"
     ],
-    "effects": [],
+    "effects": [
+      "Niri excludes the Wine tray helper from pointer hit testing while leaving normal floating windows interactive above fullscreen games."
+    ],
     "state_locations": [],
     "installed_locations": [],
     "disable": "Remove or disable this component in modules/home/compositors.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Build both compositor packages; verify session switching, portals, tray icons, fullscreen/floating input, output scaling and screen sharing on the actual desktop. Verify Noctalia CPU/GPU temperatures remain visible with visualization = none and show_value = true, plugin auto-updates remain disabled with auto_update = none, and config validation reports no migration warnings.",
+      "procedure": "Build both compositor packages; verify session switching, portals, tray icons, fullscreen/floating input, output scaling and screen sharing on the actual desktop. Verify Noctalia CPU/GPU temperatures remain visible with visualization = none and show_value = true, plugin auto-updates remain disabled with auto_update = none, and config validation reports no migration warnings. Verify the mapped Wine tray helper never takes mouse focus or interrupts confined game pointer motion, while ordinary floating windows remain clickable.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },
@@ -1848,13 +1852,13 @@
       "Started with desktop tray integration"
     ],
     "effects": [
-      "Niri keeps the transparent XEmbed helper floating, unfocused and undecorated so it never reserves a tiled column."
+      "Niri keeps the transparent XEmbed helper floating, unfocused, undecorated and excluded from pointer hit testing so it never reserves a tiled column or intercepts the game mouse."
     ],
     "state_locations": [],
     "installed_locations": [],
     "disable": "Remove or disable this component in packages/wine-sni-bridge.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Run D-Bus menu and Xvfb tray-host tests. Start the bridge with no other X11 windows focused; verify the helper is a small unfocused floating window without borders or shadows, then dock an icon and verify its pixels and click forwarding on the actual desktop.",
+      "procedure": "Run D-Bus menu and Xvfb tray-host tests. Start the bridge with no other X11 windows focused; verify the helper is a small unfocused floating window without borders or shadows, then dock an icon and verify its pixels and click forwarding on the actual desktop. With a fullscreen game underneath the helper, cross its rectangle with and without pointer confinement and confirm no focus or audio interruption; verify ordinary floating windows still receive pointer input.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },

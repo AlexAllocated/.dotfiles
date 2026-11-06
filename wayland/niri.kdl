@@ -74,6 +74,8 @@ window-rule {
     default-window-height { fixed 32; }
     open-animation false
     on-xdg-activate "ignore"
+    // Empty X11 input regions still have a Niri activation rectangle.
+    ignore-pointer true
     geometry-corner-radius 0
     clip-to-geometry false
     focus-ring { off; }

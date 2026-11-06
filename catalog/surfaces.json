@@ -4834,5 +4834,10 @@
     "type": "declaration",
     "anchor": "(toolPkgs.blender.override { cudaSupport = true; })",
     "owner": "desktop-integration"
+  },
+  "patches/niri-window-rule-ignore-pointer.patch": {
+    "source": "patches/niri-window-rule-ignore-pointer.patch",
+    "type": "source",
+    "owner": "desktop-compositors"
   }
 }

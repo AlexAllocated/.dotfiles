@@ -47,6 +47,7 @@ let
       ++ [
         ../../patches/niri-window-rule-open-animation.patch
         ../../patches/niri-floating-above-fullscreen.patch
+        ../../patches/niri-window-rule-ignore-pointer.patch
       ];
     postCheck =
       (oldAttrs.postCheck or "")
@@ -55,6 +56,8 @@ let
         export LIBGL_ALWAYS_SOFTWARE=1
         cargo test --offline --release --no-default-features --features dbus,xdp-gnome-screencast,systemd --lib tests::renderer_cleanup:: -- --test-threads=1
         cargo test --offline --release --no-default-features --features dbus,xdp-gnome-screencast,systemd --lib floating_above_fullscreen_visibility_and_input
+        cargo test --offline --release --no-default-features --features dbus,xdp-gnome-screencast,systemd --lib ignore_pointer_floating_window_passes_input_to_window_below
+        cargo test --offline --release -p niri-config
       '';
   });
   systemctl = lib.getExe' pkgs.systemd "systemctl";
