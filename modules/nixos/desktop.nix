@@ -529,13 +529,21 @@ let
         # Require the named active KMS connector instead of a wrong-monitor
         # fallback, and notify our display policy before encoder probing and
         # after the final streaming client disconnects.
-        patches = (oldAttrs.patches or [ ]) ++ [
-          ../../patches/sunshine-linux-kms-connector-and-stream-hook.patch
-        ];
+        patches =
+          (oldAttrs.patches or [ ])
+          ++ [
+            ../../patches/sunshine-linux-kms-connector-and-stream-hook.patch
+          ]
+          ++ lib.optional config.dotfiles.compositors.experimentalHdr ../../patches/sunshine-niri-hdr-capture.patch;
         nativeBuildInputs = (oldAttrs.nativeBuildInputs or [ ]) ++ [ pkgs.python3 ];
-        postPatch = (oldAttrs.postPatch or "") + ''
-          python ${../../tests/sunshine-patch.py} .
-        '';
+        postPatch =
+          (oldAttrs.postPatch or "")
+          + ''
+            python ${../../tests/sunshine-patch.py} .
+          ''
+          + lib.optionalString config.dotfiles.compositors.experimentalHdr ''
+            python ${../../tests/sunshine-hdr.py} . ${../../tests/sunshine-patch.py}
+          '';
       });
   mkChromeWebApp =
     {

@@ -78,6 +78,13 @@ let
             (
               lib.optional (output.mode != null) "  mode ${builtins.toJSON output.mode}"
               ++ [ "  scale ${toString output.scale}" ]
+              ++ lib.optional (output.niriHdr != null) (
+                "  hdr mode=${builtins.toJSON output.niriHdr.mode} { reference-luminance ${toString output.niriHdr.referenceLuminance};"
+                + lib.optionalString (
+                  output.niriHdr.peakLuminance != null
+                ) " peak-luminance ${toString output.niriHdr.peakLuminance};"
+                + " }"
+              )
               ++ lib.optional output.focusAtStartup "  focus-at-startup"
               ++ lib.optional output.variableRefreshRate (
                 "  variable-refresh-rate" + lib.optionalString output.niriVrrOnDemand " on-demand=true"
@@ -702,6 +709,34 @@ in
               default = false;
               description = "Enable Niri VRR only while a window with the variable-refresh-rate rule is visible.";
             };
+            niriHdr = lib.mkOption {
+              default = null;
+              description = "Experimental Niri HDR output policy; requires the NixOS experimentalHdr package option. Null keeps SDR.";
+              type = lib.types.nullOr (
+                lib.types.submodule {
+                  options = {
+                    mode = lib.mkOption {
+                      type = lib.types.enum [
+                        "on"
+                        "auto"
+                      ];
+                      default = "on";
+                      description = "Use on for headless HDR capture; auto follows fullscreen HDR content on physical outputs.";
+                    };
+                    referenceLuminance = lib.mkOption {
+                      type = lib.types.ints.between 1 10000;
+                      default = 203;
+                      description = "SDR reference white in nits.";
+                    };
+                    peakLuminance = lib.mkOption {
+                      type = lib.types.nullOr (lib.types.ints.between 1 10000);
+                      default = null;
+                      description = "Optional sink peak in nits; null uses EDID or the virtual output default.";
+                    };
+                  };
+                }
+              );
+            };
             niriGaps = lib.mkOption {
               type = lib.types.nullOr lib.types.number;
               default = null;
@@ -1131,6 +1166,11 @@ in
       assertion =
         builtins.match "^[A-Za-z0-9 ._+#-]+$" name != null
         && (output.mode == null || builtins.match "^[0-9]+x[0-9]+(@[0-9.]+)?$" output.mode != null)
+        && (
+          output.niriHdr == null
+          || output.niriHdr.peakLuminance == null
+          || output.niriHdr.referenceLuminance <= output.niriHdr.peakLuminance
+        )
         && (output.niriGaps == null || output.niriGaps >= 0)
         && (
           output.niriDefaultColumnWidth == null

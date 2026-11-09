@@ -1,0 +1,3909 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 6c031ccdc..ee97c6357 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -183,6 +183,27 @@ is used for timestamps for synthesized events.
+   last one is released.
+ 
+ - ExtBackgroundEffect protocol is now available in `smithay::wayland::background_effect` module.
++- `DrmSurface::use_color_state` (and the corresponding `DrmCompositor::use_color_state`) allows
++  staging connector color state — `Colorspace`, `HDR_OUTPUT_METADATA` and `max bpc` — which is
++  applied together with mode, CRTC and plane state in a *single* atomic commit on the next
++  commit/queued frame. Support can be probed with `supported_colorspaces`,
++  `hdr_metadata_supported` and `max_bpc_range`. This enables HDR/wide-gamut signalling without
++  standalone connector-property commits, which some drivers (notably nvidia) answer with a hung
++  display pipe. New value types live in `smithay::backend::drm::color`.
++- The wp-color-management-v1 protocol is now available in the
++  `smithay::wayland::color::management` module. Implement `ColorManagementHandler`, create a
++  `ColorManagementState`, and route it with `delegate_dispatch2!`. Clients build parametric image
++  descriptions (named transfer functions and primaries, e.g. PQ + BT.2020 for HDR) and attach them
++  to surfaces; the committed description is read with `get_surface_description`. Only parametric
++  descriptions are accepted (ICC-file and Windows-scRGB are rejected with `unsupported_feature`).
++- The wp-color-representation-v1 protocol is now available in the
++  `smithay::wayland::color::representation` module (`ColorRepresentationHandler` /
++  `ColorRepresentationState`, routed with `delegate_dispatch2!`), letting clients declare the
++  coefficients, chroma location and alpha mode of their surface contents.
++- `GlesRenderer::set_default_tex_program_override` and `GlesRenderer::set_solid_color_transform`
++  (with the matching per-frame `GlesFrame::override_default_tex_program` /
++  `set_tex_program_override`) let compositors apply color/tone-mapping shaders and transform solid
++  colors during composition — e.g. to encode SDR content into an HDR blend space.
+ 
+ `crate::input::dnd` was introduced to enable implementation of Drag&Drop operations on custom types.
+ Internally the same types and traits are used to implement `wayland::data_device` dnd-operations and XDND
+diff --git a/Cargo.toml b/Cargo.toml
+index 7a4dbfbed..90494c788 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -75,6 +75,7 @@ aliasable = { version = "0.1.3", optional = true }
+ portable-atomic = { version = "1", features = ["float"] }
+ tracy-client = { version = "0.18.4", default-features = false, optional = true }
+ reis = { version = "0.7.0", features = ["calloop"] }
++wayland-scanner = "0.31.0"
+ glam = { version = "0.33.2", default-features = false, features = ["std"] }
+ 
+ [dev-dependencies]
+@@ -112,7 +113,7 @@ renderer_test = []
+ tracy_gpu_profiling = ["renderer_gl", "tracy-client"]
+ use_system_lib = ["wayland_frontend", "wayland-backend/server_system", "wayland-sys", "gbm?/import-wayland"]
+ use_bindgen = ["drm-ffi/use_bindgen", "gbm/use_bindgen", "input/use_bindgen"]
+-wayland_frontend = ["wayland-server", "wayland-protocols", "wayland-protocols-wlr", "wayland-protocols-misc", "tempfile", "siphasher"]
++wayland_frontend = ["wayland-server", "wayland-protocols", "wayland-protocols-wlr", "wayland-protocols-misc", "wayland-backend", "tempfile", "siphasher"]
+ x11rb_event_source = ["x11rb"]
+ xwayland = ["encoding_rs", "wayland_frontend", "x11rb/composite", "x11rb/xfixes", "x11rb/randr", "x11rb_event_source", "scopeguard"]
+ test_all_features = ["default", "use_system_lib", "renderer_glow", "renderer_test"]
+diff --git a/protocols/color-representation-v1.xml b/protocols/color-representation-v1.xml
+new file mode 100644
+index 000000000..a098fe8b1
+--- /dev/null
++++ b/protocols/color-representation-v1.xml
+@@ -0,0 +1,230 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="color_representation_v1">
++  <copyright>
++    Copyright 2022 Simon Ser
++    Copyright 2022 Red Hat, Inc.
++    Copyright 2022 Collabora, Ltd.
++
++    Permission is hereby granted, free of charge, to any person obtaining a
++    copy of this software and associated documentation files (the "Software"),
++    to deal in the Software without restriction, including without limitation
++    the rights to use, copy, modify, merge, publish, distribute, sublicense,
++    and/or sell copies of the Software, and to permit persons to whom the
++    Software is furnished to do so, subject to the following conditions:
++
++    The above copyright notice and this permission notice (including the next
++    paragraph) shall be included in all copies or substantial portions of the
++    Software.
++
++    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
++    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
++    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
++    DEALINGS IN THE SOFTWARE.
++  </copyright>
++
++  <description summary="color representation protocol extension">
++    This protocol extension delivers the metadata required to define alpha mode,
++    the color model, sub-sampling and quantization range used when interpreting
++    buffer contents. The main use case is defining how the YUV family of pixel
++    formats convert to RGB.
++
++    Note that this protocol does not define the colorimetry of the resulting RGB
++    channels / tristimulus values. Without the help of other extensions the
++    resulting colorimetry is therefore implementation defined.
++
++    If this extension is not used, the color representation used is compositor
++    implementation defined.
++
++    The code points used in this protocol are defined by Rec ITU-T H.273
++    Coding-independent code points for video signal type identification.
++  </description>
++
++  <interface name="wp_color_representation_manager_v1" version="1">
++    <description summary="color representation factory">
++      This global is a wp_color_representation_v1 factory.
++    </description>
++
++    <enum name="error">
++      <entry name="already_constructed" value="1"
++        summary="color representation already constructed for this surface"/>
++    </enum>
++
++    <request name="destroy" type="destructor">
++      <description summary="destroy the manager">
++        Destroy the manager object.
++
++        Existing objects created through this interface remain valid.
++      </description>
++    </request>
++
++    <request name="create">
++      <description summary="create a color representation object for a surface">
++        Create a wp_color_representation_v1 object tied to a wl_surface.
++
++        If a wp_color_representation_v1 object already exists for this surface,
++        the already_constructed protocol error must be sent by the compositor.
++      </description>
++      <arg name="color_representation" type="new_id" interface="wp_color_representation_v1"/>
++      <arg name="surface" type="object" interface="wl_surface"/>
++    </request>
++
++    <event name="coefficients">
++      <description summary="supported matrix coefficients">
++        This event advertises code points that the server supports. The code
++        point defines one formula and the related constants used to derive red,
++        green and blue signals, and the video full range flag.
++
++        All the supported code points are advertised once when the client binds
++        to this interface. A roundtrip after binding guarantees that the client
++        has received all supported code points.
++
++        For the definition of the code points, see the
++        wp_color_representation_v1::set_coefficients request.
++      </description>
++      <arg name="code_point" type="uint" summary="supported matrix coefficients and full range flag code point"/>
++    </event>
++
++    <event name="chroma_location">
++      <description summary="supported chroma location">
++        This event advertises code points that the server supports. The code
++        point represents one chroma location.
++
++        All the supported code points are advertised once when the client
++        binds to this interface. A roundtrip after binding guarantees that the
++        client has received all supported code points.
++
++        For the definition of the code points, see the
++        wp_color_representation_v1::set_chroma_location request.
++      </description>
++      <arg name="code_point" type="uint" summary="supported chroma location code point"/>
++    </event>
++  </interface>
++
++  <interface name="wp_color_representation_v1" version="1">
++    <description summary="color representation metadata">
++      This interface allows clients to set color representation metadata for a
++      surface.
++
++      A wp_color_representation_v1 object is associated with a wl_surface. If
++      the wl_surface is destroyed first, the wp_color_representation_v1 object
++      becomes inert.
++    </description>
++
++    <enum name="error">
++      <entry name="invalid_alpha_mode" value="1" summary="invalid alpha mode"/>
++      <entry name="unsupported_coefficients" value="2" summary="unsupported coefficients"/>
++      <entry name="unsupported_chroma_location" value="3" summary="unsupported chroma_location"/>
++      <entry name="incompatible_pixel_format" value="4" summary="the pixel format and a code point are incompatible"/>
++    </enum>
++
++    <request name="destroy" type="destructor">
++      <description summary="destroy the metadata object">
++        Destroy the color representation metadata object.
++
++        Destroying this object unsets all the color representation metadata for
++        the surface. The color representation transformations for the surface
++        are implementation defined when no code point is set. The alpha mode
++        becomes premultiplied_electrical.
++
++        Unsetting the color representation is double-buffered, see
++        wl_surface.commit.
++      </description>
++    </request>
++
++    <enum name="alpha_mode">
++      <description summary="alpha mode">
++        Specifies how the alpha channel affects the color channels.
++      </description>
++      <entry name="premultiplied_electrical" value="0">
++        <description summary="premultiplied alpha in electrical values">
++          Electrical color channel values (after transfer function encoding)
++          are already multiplied with the alpha channel value.
++        </description>
++      </entry>
++      <entry name="premultiplied_optical" value="1">
++        <description summary="premultiplied alpha in optical values">
++          Optical color channel values (before transfer function encoding)
++          are already multiplied with the alpha channel value.
++        </description>
++      </entry>
++      <entry name="straight" value="2">
++        <description summary="straight alpha">
++          Alpha channel has not been pre-multiplied into color channels.
++        </description>
++      </entry>
++    </enum>
++
++    <request name="set_alpha_mode">
++      <description summary="set the surface alpha mode">
++        Assuming an alpha channel exists, it is always linear. The alpha mode
++        determines whether and how the color channels include pre-multiplied
++        alpha. Using straight alpha might have performance benefits.
++
++        The "alpha_mode" argument must be a valid enum entry, otherwise the
++        "invalid_alpha_mode" protocol error is raised.
++
++        Alpha mode is double buffered, see wl_surface.commit.
++
++        By default, a surface is assumed to be premultiplied_electrical.
++      </description>
++      <arg name="alpha_mode" type="uint" enum="alpha_mode" summary="alpha mode"/>
++    </request>
++
++    <request name="set_coefficients">
++      <description summary="set the matrix coefficients">
++        Set the code point which defines the formula and the related constants
++        used to derive red, green and blue signals, and the video full range
++        flag.
++
++        Only code points advertised by the compositor are allowed to be used as
++        argument for this request. The "unsupported_coefficients" protocol error
++        is raised otherwise.
++
++        Bits 7 down to 0 represent a MatrixCoefficients code point as defined in
++        Rec ITU-T H.273. Bit 8 represents the VideoFullRangeFlag flag as defined
++        in Rec ITU-T H.273.
++
++        A call to wl_surface.commit verifies that the pixel format and
++        MatrixCoefficients code point in the committed surface contents are
++        compatible if contents exist. The "incompatible_pixel_format" protocol
++        error is raised otherwise.
++
++        A pixel format is compatible with a MatrixCoefficients code point if the
++        equations and conventions listed for the chosen code point (and
++        VideoFullRangeFlag) in Rec ITU-T H.273 can produce the color channels
++        (RGB or YCbCr) of the pixel format.
++
++        The code point is double-buffered, see wl_surface.commit.
++      </description>
++      <arg name="code_point" type="uint" summary="matrix coefficients and full range flag code point"/>
++    </request>
++
++    <request name="set_chroma_location">
++      <description summary="set the chroma location">
++        Set the code point which defines the position of downsampled chroma
++        samples.
++
++        Only code points advertised by the compositor are allowed to be used as
++        argument for this request. The "unsupported_chroma_location" protocol
++        error is raised otherwise.
++
++        The argument is a Chroma420SampleLocType code point as defined in Rec
++        ITU-T H.273.
++
++        A call to wl_surface.commit verifies that the pixel format and
++        Chroma420SampleLocType code point in the committed surface contents are
++        compatible if contents exist. The "incompatible_pixel_format" protocol
++        error is raised otherwise.
++
++        A pixel format is compatible with a Chroma420SampleLocType code point if
++        the pixel format is a 4:2:0 subsampled color format.
++
++        The code point is double-buffered, see wl_surface.commit.
++      </description>
++      <arg name="code_point" type="uint" summary="chroma 4:2:0 sample location code point"/>
++    </request>
++  </interface>
++</protocol>
+diff --git a/src/backend/drm/color.rs b/src/backend/drm/color.rs
+new file mode 100644
+index 000000000..1d6b98996
+--- /dev/null
++++ b/src/backend/drm/color.rs
+@@ -0,0 +1,371 @@
++//! Types for configuring the color pipeline of a connector.
++//!
++//! These types describe the wide-gamut / HDR signalling state of a DRM connector, i.e. the
++//! values of the optional `Colorspace`, `HDR_OUTPUT_METADATA` and `max bpc` connector
++//! properties. They are used with [`DrmSurface::use_color_state`](super::DrmSurface::use_color_state)
++//! (and the corresponding
++//! [`DrmCompositor::use_color_state`](super::compositor::DrmCompositor::use_color_state)),
++//! which stages the state so that it is applied as part of the *same* atomic commit as the
++//! mode and plane state. Some drivers (notably nvidia) treat a `Colorspace` change as a full
++//! modeset and misbehave when it is committed on its own, so smithay never issues standalone
++//! connector-property commits for these.
++//!
++//! Whether a connector supports these properties can be queried with
++//! [`DrmSurface::supported_colorspaces`](super::DrmSurface::supported_colorspaces),
++//! [`DrmSurface::hdr_metadata_supported`](super::DrmSurface::hdr_metadata_supported) and
++//! [`DrmSurface::max_bpc_range`](super::DrmSurface::max_bpc_range).
++//!
++//! Capabilities of the connected sink (whether it accepts a PQ EOTF, its desired luminance
++//! range, BT.2020 signal support) should be read from its EDID, e.g. via
++//! `smithay-drm-extras`' `display_info` module and libdisplay-info's
++//! `Info::hdr_static_metadata()` / `Info::supported_signal_colorimetry()`.
++
++/// Value of the `Colorspace` connector property.
++///
++/// This selects the colorimetry signalled to the sink in the AVI infoframe (HDMI) or MSA/SDP
++/// (DisplayPort). It does not perform any color conversion; the submitted framebuffer contents
++/// are expected to already be encoded in the signalled colorspace.
++///
++/// Only a portable subset of the kernel's colorspace values is exposed. The property's enum
++/// values are driver-defined and are resolved by name at set time.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
++pub enum Colorspace {
++    /// The default colorspace of the connector (`Default`), typically sRGB/BT.709.
++    #[default]
++    Default,
++    /// ITU-R BT.2020 RGB colorimetry (`BT2020_RGB`).
++    Bt2020Rgb,
++    /// ITU-R BT.2020 YCbCr colorimetry (`BT2020_YCC`).
++    Bt2020Ycc,
++    /// DCI-P3 RGB colorimetry with D65 white point (`DCI-P3_RGB_D65`).
++    DciP3RgbD65,
++    /// A colorspace not modelled by smithay.
++    ///
++    /// Only ever returned when reading back the current state of a connector; requesting it
++    /// in [`use_color_state`](super::DrmSurface::use_color_state) fails.
++    Unknown,
++}
++
++impl Colorspace {
++    /// The kernel's name for this colorspace in the `Colorspace` property enum.
++    ///
++    /// Returns `None` for [`Colorspace::Unknown`].
++    pub fn kernel_name(&self) -> Option<&'static str> {
++        Some(match self {
++            Colorspace::Default => "Default",
++            Colorspace::Bt2020Rgb => "BT2020_RGB",
++            Colorspace::Bt2020Ycc => "BT2020_YCC",
++            Colorspace::DciP3RgbD65 => "DCI-P3_RGB_D65",
++            Colorspace::Unknown => return None,
++        })
++    }
++
++    pub(super) fn from_kernel_name(name: &str) -> Option<Self> {
++        Some(match name {
++            "Default" => Colorspace::Default,
++            "BT2020_RGB" => Colorspace::Bt2020Rgb,
++            "BT2020_YCC" => Colorspace::Bt2020Ycc,
++            "DCI-P3_RGB_D65" => Colorspace::DciP3RgbD65,
++            _ => return None,
++        })
++    }
++}
++
++/// Electro-optical transfer function of the HDR metadata infoframe, per CTA-861.3.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++pub enum Eotf {
++    /// Traditional gamma, SDR luminance range.
++    TraditionalSdr,
++    /// Traditional gamma, HDR luminance range.
++    TraditionalHdr,
++    /// SMPTE ST 2084, a.k.a. Perceptual Quantizer (PQ).
++    SmpteSt2084,
++    /// Hybrid Log-Gamma (HLG), per BT.2100.
++    Hlg,
++}
++
++impl Eotf {
++    fn to_raw(self) -> u8 {
++        match self {
++            Eotf::TraditionalSdr => 0,
++            Eotf::TraditionalHdr => 1,
++            Eotf::SmpteSt2084 => 2,
++            Eotf::Hlg => 3,
++        }
++    }
++
++    fn from_raw(raw: u8) -> Option<Self> {
++        Some(match raw {
++            0 => Eotf::TraditionalSdr,
++            1 => Eotf::TraditionalHdr,
++            2 => Eotf::SmpteSt2084,
++            3 => Eotf::Hlg,
++            _ => return None,
++        })
++    }
++}
++
++/// A CIE 1931 xy chromaticity coordinate in CTA-861.3 units, i.e. the floating-point
++/// coordinate scaled by 50000 (increments of 0.00002).
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++pub struct CtaCoordinate {
++    /// The x coordinate, scaled by 50000.
++    pub x: u16,
++    /// The y coordinate, scaled by 50000.
++    pub y: u16,
++}
++
++impl CtaCoordinate {
++    /// Converts a floating point CIE 1931 xy coordinate into CTA-861.3 units.
++    pub fn from_xy(x: f64, y: f64) -> Self {
++        Self {
++            x: (x * 50000.0).round() as u16,
++            y: (y * 50000.0).round() as u16,
++        }
++    }
++
++    /// The BT.2020 red primary (0.708, 0.292).
++    pub const BT2020_RED: Self = Self { x: 35400, y: 14600 };
++    /// The BT.2020 green primary (0.170, 0.797).
++    pub const BT2020_GREEN: Self = Self { x: 8500, y: 39850 };
++    /// The BT.2020 blue primary (0.131, 0.046).
++    pub const BT2020_BLUE: Self = Self { x: 6550, y: 2300 };
++    /// The D65 white point (0.3127, 0.3290).
++    pub const D65_WHITE: Self = Self { x: 15635, y: 16450 };
++}
++
++/// Static HDR metadata (CTA-861.3 Static Metadata Type 1) for the `HDR_OUTPUT_METADATA`
++/// connector property.
++///
++/// This describes the mastering display and content light levels of the submitted frames to
++/// the sink. All fields use the raw infoframe units, so no rounding is hidden from callers.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++pub struct HdrOutputMetadata {
++    /// The electro-optical transfer function the frame contents are encoded with.
++    pub eotf: Eotf,
++    /// Chromaticity of the mastering display's red, green and blue primaries.
++    pub display_primaries: [CtaCoordinate; 3],
++    /// Chromaticity of the mastering display's white point.
++    pub white_point: CtaCoordinate,
++    /// Maximum luminance of the mastering display, in cd/m².
++    pub max_display_mastering_luminance: u16,
++    /// Minimum luminance of the mastering display, in 0.0001 cd/m² units.
++    pub min_display_mastering_luminance: u16,
++    /// Maximum content light level, in cd/m².
++    pub max_cll: u16,
++    /// Maximum frame-average light level, in cd/m².
++    pub max_fall: u16,
++}
++
++impl HdrOutputMetadata {
++    /// Convenience constructor for the most common HDR10-style signal: PQ transfer function
++    /// with BT.2020 mastering primaries and a D65 white point.
++    ///
++    /// Luminance values should be clamped to what the sink advertises in its EDID HDR static
++    /// metadata block.
++    pub fn pq_bt2020(max_luminance: u16, min_luminance: u16, max_cll: u16, max_fall: u16) -> Self {
++        Self {
++            eotf: Eotf::SmpteSt2084,
++            display_primaries: [
++                CtaCoordinate::BT2020_RED,
++                CtaCoordinate::BT2020_GREEN,
++                CtaCoordinate::BT2020_BLUE,
++            ],
++            white_point: CtaCoordinate::D65_WHITE,
++            max_display_mastering_luminance: max_luminance,
++            min_display_mastering_luminance: min_luminance,
++            max_cll,
++            max_fall,
++        }
++    }
++}
++
++/// Desired color pipeline configuration of a connector.
++///
++/// The default value describes plain SDR signalling: default colorspace, no HDR metadata and
++/// the `max bpc` property left untouched.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
++pub struct ConnectorColorState {
++    /// The colorimetry to signal via the `Colorspace` property.
++    pub colorspace: Colorspace,
++    /// The HDR static metadata to signal via the `HDR_OUTPUT_METADATA` property.
++    ///
++    /// `None` disables the HDR infoframe (the property is set to no blob).
++    pub hdr_metadata: Option<HdrOutputMetadata>,
++    /// The maximum bits per component to allow on the link via the `max bpc` property.
++    ///
++    /// `None` leaves the property at its current value.
++    pub max_bpc: Option<u32>,
++}
++
++pub(super) mod ffi {
++    //! Binary layout of the kernel's `HDR_OUTPUT_METADATA` blob
++    //! (`struct hdr_output_metadata` in `include/uapi/drm/drm_mode.h`).
++
++    /// Static Metadata Type 1 descriptor id (CTA-861.3).
++    const HDMI_STATIC_METADATA_TYPE1: u32 = 0;
++
++    #[repr(C)]
++    #[derive(Debug, Clone, Copy)]
++    pub struct HdrColorPoint {
++        pub x: u16,
++        pub y: u16,
++    }
++
++    /// `struct hdr_metadata_infoframe`.
++    #[repr(C)]
++    #[derive(Debug, Clone, Copy)]
++    pub struct HdrMetadataInfoframe {
++        pub eotf: u8,
++        pub metadata_type: u8,
++        pub display_primaries: [HdrColorPoint; 3],
++        pub white_point: HdrColorPoint,
++        pub max_display_mastering_luminance: u16,
++        pub min_display_mastering_luminance: u16,
++        pub max_cll: u16,
++        pub max_fall: u16,
++    }
++
++    /// `struct hdr_output_metadata`. Passed to the kernel verbatim as the blob contents,
++    /// so the layout must match exactly.
++    #[repr(C)]
++    #[derive(Debug, Clone, Copy)]
++    pub struct HdrOutputMetadata {
++        pub metadata_type: u32,
++        pub hdmi_metadata_type1: HdrMetadataInfoframe,
++    }
++
++    impl From<super::HdrOutputMetadata> for HdrOutputMetadata {
++        fn from(meta: super::HdrOutputMetadata) -> Self {
++            let coord = |c: super::CtaCoordinate| HdrColorPoint { x: c.x, y: c.y };
++            HdrOutputMetadata {
++                metadata_type: HDMI_STATIC_METADATA_TYPE1,
++                hdmi_metadata_type1: HdrMetadataInfoframe {
++                    eotf: meta.eotf.to_raw(),
++                    metadata_type: HDMI_STATIC_METADATA_TYPE1 as u8,
++                    display_primaries: [
++                        coord(meta.display_primaries[0]),
++                        coord(meta.display_primaries[1]),
++                        coord(meta.display_primaries[2]),
++                    ],
++                    white_point: coord(meta.white_point),
++                    max_display_mastering_luminance: meta.max_display_mastering_luminance,
++                    min_display_mastering_luminance: meta.min_display_mastering_luminance,
++                    max_cll: meta.max_cll,
++                    max_fall: meta.max_fall,
++                },
++            }
++        }
++    }
++
++    impl HdrOutputMetadata {
++        /// Parses the contents of an `HDR_OUTPUT_METADATA` blob.
++        ///
++        /// Returns `None` if the blob is too short, describes a different metadata type or
++        /// uses an EOTF unknown to us.
++        pub fn parse(bytes: &[u8]) -> Option<super::HdrOutputMetadata> {
++            // The infoframe is valid without the trailing struct padding, so only require the
++            // payload itself.
++            const PAYLOAD_LEN: usize = 30;
++            if bytes.len() < PAYLOAD_LEN {
++                return None;
++            }
++            let u16_at = |off: usize| u16::from_le_bytes([bytes[off], bytes[off + 1]]);
++            let coord_at = |off: usize| super::CtaCoordinate {
++                x: u16_at(off),
++                y: u16_at(off + 2),
++            };
++
++            let metadata_type = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
++            if metadata_type != HDMI_STATIC_METADATA_TYPE1 {
++                return None;
++            }
++
++            Some(super::HdrOutputMetadata {
++                eotf: super::Eotf::from_raw(bytes[4])?,
++                display_primaries: [coord_at(6), coord_at(10), coord_at(14)],
++                white_point: coord_at(18),
++                max_display_mastering_luminance: u16_at(22),
++                min_display_mastering_luminance: u16_at(24),
++                max_cll: u16_at(26),
++                max_fall: u16_at(28),
++            })
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn hdr_output_metadata_layout() {
++        // The blob is passed to the kernel verbatim, so the layout must match
++        // `struct hdr_output_metadata` exactly: 4-byte type + 26-byte infoframe, padded to 32.
++        assert_eq!(std::mem::size_of::<ffi::HdrOutputMetadata>(), 32);
++
++        let meta: ffi::HdrOutputMetadata = HdrOutputMetadata::pq_bt2020(500, 50, 400, 300).into();
++        let bytes = unsafe {
++            std::slice::from_raw_parts(
++                &meta as *const ffi::HdrOutputMetadata as *const u8,
++                std::mem::size_of::<ffi::HdrOutputMetadata>(),
++            )
++        };
++
++        // metadata_type: u32 = HDMI_STATIC_METADATA_TYPE1 (0)
++        assert_eq!(&bytes[0..4], &0u32.to_le_bytes());
++        // infoframe.eotf = SMPTE ST 2084 (PQ) = 2
++        assert_eq!(bytes[4], 2);
++        // infoframe.metadata_type = 0 (Static Metadata Type 1)
++        assert_eq!(bytes[5], 0);
++        // display_primaries[0] (red) = BT.2020 (0.708, 0.292) * 50000
++        assert_eq!(&bytes[6..8], &35400u16.to_le_bytes());
++        assert_eq!(&bytes[8..10], &14600u16.to_le_bytes());
++        // display_primaries[1] (green) = (0.170, 0.797) * 50000
++        assert_eq!(&bytes[10..12], &8500u16.to_le_bytes());
++        assert_eq!(&bytes[12..14], &39850u16.to_le_bytes());
++        // display_primaries[2] (blue) = (0.131, 0.046) * 50000
++        assert_eq!(&bytes[14..16], &6550u16.to_le_bytes());
++        assert_eq!(&bytes[16..18], &2300u16.to_le_bytes());
++        // white_point = D65 (0.3127, 0.3290) * 50000
++        assert_eq!(&bytes[18..20], &15635u16.to_le_bytes());
++        assert_eq!(&bytes[20..22], &16450u16.to_le_bytes());
++        // luminances and light levels
++        assert_eq!(&bytes[22..24], &500u16.to_le_bytes());
++        assert_eq!(&bytes[24..26], &50u16.to_le_bytes());
++        assert_eq!(&bytes[26..28], &400u16.to_le_bytes());
++        assert_eq!(&bytes[28..30], &300u16.to_le_bytes());
++    }
++
++    #[test]
++    fn hdr_output_metadata_roundtrip() {
++        let meta = HdrOutputMetadata::pq_bt2020(1000, 1, 800, 400);
++        let raw: ffi::HdrOutputMetadata = meta.into();
++        let bytes = unsafe {
++            std::slice::from_raw_parts(
++                &raw as *const ffi::HdrOutputMetadata as *const u8,
++                std::mem::size_of::<ffi::HdrOutputMetadata>(),
++            )
++        };
++        assert_eq!(ffi::HdrOutputMetadata::parse(bytes), Some(meta));
++    }
++
++    #[test]
++    fn cta_coordinate_from_xy() {
++        assert_eq!(CtaCoordinate::from_xy(0.708, 0.292), CtaCoordinate::BT2020_RED);
++        assert_eq!(CtaCoordinate::from_xy(0.3127, 0.3290), CtaCoordinate::D65_WHITE);
++    }
++
++    #[test]
++    fn colorspace_names_roundtrip() {
++        for cs in [
++            Colorspace::Default,
++            Colorspace::Bt2020Rgb,
++            Colorspace::Bt2020Ycc,
++            Colorspace::DciP3RgbD65,
++        ] {
++            assert_eq!(Colorspace::from_kernel_name(cs.kernel_name().unwrap()), Some(cs));
++        }
++        assert_eq!(Colorspace::Unknown.kernel_name(), None);
++    }
++}
+diff --git a/src/backend/drm/compositor/mod.rs b/src/backend/drm/compositor/mod.rs
+index 3f471cf3b..9d7d5237f 100644
+--- a/src/backend/drm/compositor/mod.rs
++++ b/src/backend/drm/compositor/mod.rs
+@@ -128,6 +128,7 @@ use std::{
+     collections::HashMap,
+     fmt::Debug,
+     io::ErrorKind,
++    ops::RangeInclusive,
+     os::unix::io::{AsFd, OwnedFd},
+     str::FromStr,
+     sync::Arc,
+@@ -176,6 +177,7 @@ use crate::{
+ 
+ use super::{
+     DrmSurface, Framebuffer, PlaneClaim, PlaneInfo, Planes,
++    color::{Colorspace, ConnectorColorState},
+     error::AccessError,
+     exporter::{ExportBuffer, ExportFramebuffer, gbm::GbmFramebufferExporter, gbm::NodeFilter},
+     surface::VrrSupport,
+@@ -2745,6 +2747,53 @@ where
+         self.surface.use_vrr(vrr).map_err(FrameError::DrmError)
+     }
+ 
++    /// Returns the colorspaces supported by the given connector's `Colorspace` property.
++    ///
++    /// See [`DrmSurface::supported_colorspaces`] for more details.
++    pub fn supported_colorspaces(&self, conn: connector::Handle) -> FrameResult<Vec<Colorspace>, A, F> {
++        self.surface
++            .supported_colorspaces(conn)
++            .map_err(FrameError::DrmError)
++    }
++
++    /// Returns whether the given connector supports the `HDR_OUTPUT_METADATA` property.
++    ///
++    /// See [`DrmSurface::hdr_metadata_supported`] for more details.
++    pub fn hdr_metadata_supported(&self, conn: connector::Handle) -> FrameResult<bool, A, F> {
++        self.surface
++            .hdr_metadata_supported(conn)
++            .map_err(FrameError::DrmError)
++    }
++
++    /// Returns the valid range of the given connector's `max bpc` property, if any.
++    ///
++    /// See [`DrmSurface::max_bpc_range`] for more details.
++    pub fn max_bpc_range(&self, conn: connector::Handle) -> FrameResult<Option<RangeInclusive<u32>>, A, F> {
++        self.surface.max_bpc_range(conn).map_err(FrameError::DrmError)
++    }
++
++    /// Returns the [`ConnectorColorState`] to be used after the next commit.
++    pub fn pending_color_state(&self) -> ConnectorColorState {
++        self.surface.pending_color_state()
++    }
++
++    /// Returns the currently active [`ConnectorColorState`].
++    pub fn current_color_state(&self) -> ConnectorColorState {
++        self.surface.current_color_state()
++    }
++
++    /// Stages a new [`ConnectorColorState`] (colorspace, HDR metadata, max bpc) to be applied
++    /// with the next queued frame.
++    ///
++    /// A changed color state upgrades the next frame submission to a full atomic modeset
++    /// commit, so the connector color properties are applied in a *single* atomic commit
++    /// together with the mode, CRTC and plane state.
++    ///
++    /// See [`DrmSurface::use_color_state`] for more details.
++    pub fn use_color_state(&mut self, state: ConnectorColorState) -> FrameResult<(), A, F> {
++        self.surface.use_color_state(state).map_err(FrameError::DrmError)
++    }
++
+     /// Set the [`DebugFlags`] to use
+     ///
+     /// Note: This will reset the primary plane swapchain if
+diff --git a/src/backend/drm/mod.rs b/src/backend/drm/mod.rs
+index b33a96a42..e9e27e9ed 100644
+--- a/src/backend/drm/mod.rs
++++ b/src/backend/drm/mod.rs
+@@ -70,6 +70,7 @@
+ //! to allocate buffers for use in X11 or Wayland. If you need to do mode setting, you should use
+ //! [`DrmDevice`] instead.
+ 
++pub mod color;
+ #[cfg(all(feature = "wayland_frontend", feature = "backend_gbm"))]
+ pub mod compositor;
+ pub(crate) mod device;
+@@ -87,6 +88,7 @@ mod surface;
+ use std::sync::Once;
+ 
+ use crate::utils::{DevPath, Physical, Size};
++pub use color::{Colorspace, ConnectorColorState, CtaCoordinate, Eotf, HdrOutputMetadata};
+ pub use device::{
+     DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, EventMetadata as DrmEventMetadata, PlaneClaim,
+     Time as DrmEventTime, WeakDrmDeviceFd,
+diff --git a/src/backend/drm/surface/atomic.rs b/src/backend/drm/surface/atomic.rs
+index e7e17393e..1ee03318a 100644
+--- a/src/backend/drm/surface/atomic.rs
++++ b/src/backend/drm/surface/atomic.rs
+@@ -6,17 +6,17 @@ use drm::control::{
+     AtomicCommitFlags, Mode, PlaneType, connector, crtc, dumbbuffer::DumbBuffer, framebuffer, plane, property,
+ };
+ 
+-#[cfg(debug_assertions)]
+-use std::collections::HashMap;
+-use std::collections::HashSet;
++use std::collections::{HashMap, HashSet};
+ #[cfg(debug_assertions)]
+ use std::fmt;
++use std::ops::RangeInclusive;
+ use std::os::unix::io::AsRawFd;
+ use std::sync::{
+     Arc, Mutex, RwLock,
+     atomic::{AtomicBool, Ordering},
+ };
+ 
++use crate::backend::drm::color::{self, Colorspace, ConnectorColorState};
+ use crate::backend::drm::error::AccessError;
+ use crate::utils::{Coordinate, Rectangle, Transform};
+ use crate::{
+@@ -37,6 +37,33 @@ use tracing::{debug, info, info_span, instrument, trace, warn};
+ 
+ use super::{PlaneConfig, PlaneState, VrrSupport};
+ 
++/// Connector color state resolved against the actual properties of the surface's connectors,
++/// ready to be put into an atomic request.
++///
++/// The `Colorspace` property is an enum property, so the requested [`Colorspace`] is resolved
++/// to its raw value by name, per connector, when the state is staged. HDR metadata is carried
++/// as an already-created property blob.
++#[derive(Debug, Clone)]
++pub struct ResolvedColorState {
++    /// Raw value of the requested colorspace per connector. Connectors without a
++    /// `Colorspace` property (only permitted for [`Colorspace::Default`]) are absent.
++    colorspace_values: HashMap<connector::Handle, u64>,
++    /// The `HDR_OUTPUT_METADATA` blob; `Blob(0)` when no metadata is signalled.
++    hdr_blob: property::Value<'static>,
++    /// The raw `max bpc` value, if one should be set.
++    max_bpc: Option<u64>,
++}
++
++impl Default for ResolvedColorState {
++    fn default() -> Self {
++        ResolvedColorState {
++            colorspace_values: HashMap::new(),
++            hdr_blob: property::Value::Blob(0),
++            max_bpc: None,
++        }
++    }
++}
++
+ #[derive(Debug, Clone)]
+ pub struct State {
+     pub active: bool,
+@@ -44,15 +71,20 @@ pub struct State {
+     pub blob: property::Value<'static>,
+     pub vrr: bool,
+     pub connectors: HashSet<connector::Handle>,
++    pub color_state: ConnectorColorState,
++    pub resolved_color: ResolvedColorState,
+ }
+ 
+ impl PartialEq for State {
+     #[inline]
+     fn eq(&self, other: &Self) -> bool {
++        // `resolved_color` is derived from `color_state` (and owns the metadata blob), so like
++        // the mode blob it is excluded from the comparison.
+         self.active == other.active
+             && self.mode == other.mode
+             && self.vrr == other.vrr
+             && self.connectors == other.connectors
++            && self.color_state == other.color_state
+     }
+ }
+ 
+@@ -141,6 +173,63 @@ impl State {
+             }
+         }
+ 
++        // Read back the current color state of the connectors, so that e.g. HDR signalling
++        // left enabled by a previous KMS client is known and gets reset on our next commit.
++        //
++        // `max bpc` is deliberately not read back: `None` means "leave the property alone",
++        // so reading back the kernel's current value would only force spurious modesets.
++        let mut color_state = ConnectorColorState::default();
++        for conn in &current_connectors {
++            let Ok(props) = fd.get_properties(*conn) else {
++                continue;
++            };
++            for (prop, raw) in props {
++                let Ok(info) = fd.get_property(prop) else { continue };
++                match info.name().to_str() {
++                    Ok("Colorspace") => {
++                        if color_state.colorspace != Colorspace::Default {
++                            continue;
++                        }
++                        if let property::ValueType::Enum(values) = info.value_type() {
++                            let (_, enums) = values.values();
++                            // `Default` is a kernel uapi constant (DRM_MODE_COLORIMETRY_DEFAULT == 0),
++                            // anything else we can't match by name is some foreign colorimetry.
++                            color_state.colorspace = enums
++                                .iter()
++                                .find(|e| e.value() == raw)
++                                .and_then(|e| e.name().to_str().ok())
++                                .and_then(Colorspace::from_kernel_name)
++                                .unwrap_or(if raw == 0 {
++                                    Colorspace::Default
++                                } else {
++                                    Colorspace::Unknown
++                                });
++                        }
++                    }
++                    Ok("HDR_OUTPUT_METADATA") => {
++                        if raw == 0 || color_state.hdr_metadata.is_some() {
++                            continue;
++                        }
++                        match fd.get_property_blob(raw) {
++                            Ok(data) => {
++                                color_state.hdr_metadata = color::ffi::HdrOutputMetadata::parse(&data);
++                                if color_state.hdr_metadata.is_none() {
++                                    warn!(
++                                        ?conn,
++                                        "Failed to parse current HDR_OUTPUT_METADATA blob, assuming none"
++                                    );
++                                }
++                            }
++                            Err(err) => {
++                                warn!(?conn, "Failed to read current HDR_OUTPUT_METADATA blob: {}", err)
++                            }
++                        }
++                    }
++                    _ => {}
++                }
++            }
++        }
++
+         Ok(State {
+             // If we don't know the active state we just assume off.
+             // This is highly unlikely, but having a false negative should do no harm.
+@@ -150,6 +239,10 @@ impl State {
+             // If we don't know the VRR state, the driver doesn't support the property
+             vrr: vrr.unwrap_or(false),
+             connectors: current_connectors,
++            color_state,
++            // We don't own the current metadata blob (if any), so don't reference it here;
++            // requests are only ever built from the pending state anyway.
++            resolved_color: ResolvedColorState::default(),
+         })
+     }
+ 
+@@ -159,9 +252,103 @@ impl State {
+         self.connectors.clear();
+         self.active = false;
+         self.vrr = false;
++        self.color_state = ConnectorColorState::default();
++        self.resolved_color = ResolvedColorState::default();
+     }
+ }
+ 
++/// Resolves the given color state against the actual properties of `connectors`.
++///
++/// Fails with [`Error::UnknownProperty`] if the state requests something a connector has no
++/// property for (a non-default colorspace, HDR metadata or a `max bpc` value). Connectors
++/// missing a property that isn't actively used are simply skipped, so plain SDR state
++/// resolves successfully on any connector.
++fn resolve_color_state<A: DevPath + ControlDevice>(
++    fd: &A,
++    prop_mapping: &PropMapping,
++    color_state: &ConnectorColorState,
++    hdr_blob: property::Value<'static>,
++    connectors: impl IntoIterator<Item = connector::Handle>,
++) -> Result<ResolvedColorState, Error> {
++    let mut resolved = ResolvedColorState {
++        colorspace_values: HashMap::new(),
++        hdr_blob,
++        max_bpc: color_state.max_bpc.map(u64::from),
++    };
++
++    // `Colorspace::Unknown` is a readback-only value and cannot be requested.
++    let colorspace_name = color_state.colorspace.kernel_name();
++
++    for conn in connectors {
++        if colorspace_name.is_none() {
++            return Err(Error::UnknownProperty {
++                handle: conn.into(),
++                name: "Colorspace",
++            });
++        }
++
++        match prop_mapping.conn_prop_handle(conn, "Colorspace") {
++            Ok(prop) => {
++                let info = fd.get_property(prop).map_err(|source| {
++                    Error::Access(AccessError {
++                        errmsg: "Failed to query Colorspace property",
++                        dev: fd.dev_path(),
++                        source,
++                    })
++                })?;
++                let value = if let property::ValueType::Enum(values) = info.value_type() {
++                    let (_, enums) = values.values();
++                    enums
++                        .iter()
++                        .find(|e| e.name().to_str().ok() == colorspace_name)
++                        .map(|e| e.value())
++                } else {
++                    None
++                };
++                match value {
++                    Some(value) => {
++                        resolved.colorspace_values.insert(conn, value);
++                    }
++                    None if color_state.colorspace == Colorspace::Default => {}
++                    None => {
++                        return Err(Error::UnknownProperty {
++                            handle: conn.into(),
++                            name: "Colorspace",
++                        });
++                    }
++                }
++            }
++            Err(_) if color_state.colorspace == Colorspace::Default => {}
++            Err(_) => {
++                return Err(Error::UnknownProperty {
++                    handle: conn.into(),
++                    name: "Colorspace",
++                });
++            }
++        }
++
++        if color_state.hdr_metadata.is_some()
++            && prop_mapping
++                .conn_prop_handle(conn, "HDR_OUTPUT_METADATA")
++                .is_err()
++        {
++            return Err(Error::UnknownProperty {
++                handle: conn.into(),
++                name: "HDR_OUTPUT_METADATA",
++            });
++        }
++
++        if color_state.max_bpc.is_some() && prop_mapping.conn_prop_handle(conn, "max bpc").is_err() {
++            return Err(Error::UnknownProperty {
++                handle: conn.into(),
++                name: "max bpc",
++            });
++        }
++    }
++
++    Ok(resolved)
++}
++
+ #[derive(Debug)]
+ pub struct AtomicDrmSurface {
+     pub(in crate::backend::drm) fd: Arc<DrmDeviceInternal>,
+@@ -201,12 +388,24 @@ impl AtomicDrmSurface {
+                 source,
+             })
+         })?;
++        // Resolve the default (SDR) color state, so the first commit resets any color
++        // signalling a previous KMS client might have left on the connectors.
++        let color_state = ConnectorColorState::default();
++        let resolved_color = resolve_color_state(
++            &*fd,
++            &prop_mapping.read().unwrap(),
++            &color_state,
++            property::Value::Blob(0),
++            connectors.iter().copied(),
++        )?;
+         let pending = State {
+             active: true,
+             mode,
+             blob,
+             vrr: false,
+             connectors: connectors.iter().copied().collect(),
++            color_state,
++            resolved_color,
+         };
+ 
+         drop(_guard);
+@@ -357,11 +556,26 @@ impl AtomicDrmSurface {
+ 
+             let mut connectors = pending.connectors.clone();
+             connectors.insert(conn);
++
++            // resolve the pending color state for the new connector as well
++            let mut resolved_color = pending.resolved_color.clone();
++            resolved_color.colorspace_values.extend(
++                resolve_color_state(
++                    &*self.fd,
++                    &prop_mapping,
++                    &pending.color_state,
++                    resolved_color.hdr_blob,
++                    [conn],
++                )?
++                .colorspace_values,
++            );
++
+             let req = AtomicRequest::build_request(
+                 &prop_mapping,
+                 self.crtc,
+                 Some(pending.blob),
+                 pending.vrr,
++                Some(&resolved_color),
+                 &connectors,
+                 [],
+                 [&plane_state],
+@@ -375,6 +589,7 @@ impl AtomicDrmSurface {
+ 
+             // seems to be, lets add the connector
+             pending.connectors.insert(conn);
++            pending.resolved_color = resolved_color;
+ 
+             Ok(())
+         } else {
+@@ -421,6 +636,7 @@ impl AtomicDrmSurface {
+             self.crtc,
+             Some(pending.blob),
+             pending.vrr,
++            Some(&pending.resolved_color),
+             &connectors,
+             [&conn],
+             [&plane_state],
+@@ -434,6 +650,7 @@ impl AtomicDrmSurface {
+ 
+         // seems to be, lets remove the connector
+         pending.connectors.remove(&conn);
++        pending.resolved_color.colorspace_values.remove(&conn);
+ 
+         Ok(())
+     }
+@@ -473,11 +690,21 @@ impl AtomicDrmSurface {
+                 fence: None,
+             }),
+         };
++        // re-resolve the pending color state for the new connector set
++        let resolved_color = resolve_color_state(
++            &*self.fd,
++            &prop_mapping,
++            &pending.color_state,
++            pending.resolved_color.hdr_blob,
++            conns.iter().copied(),
++        )?;
++
+         let req = AtomicRequest::build_request(
+             &prop_mapping,
+             self.crtc,
+             Some(pending.blob),
+             pending.vrr,
++            Some(&resolved_color),
+             &conns,
+             removed,
+             [&plane_state],
+@@ -491,6 +718,7 @@ impl AtomicDrmSurface {
+             .map_err(|_| Error::TestFailed(self.crtc))?;
+ 
+         pending.connectors = conns;
++        pending.resolved_color = resolved_color;
+ 
+         Ok(())
+     }
+@@ -532,6 +760,7 @@ impl AtomicDrmSurface {
+             self.crtc,
+             Some(new_blob),
+             pending.vrr,
++            Some(&pending.resolved_color),
+             pending.connectors.iter(),
+             [],
+             [&plane_state],
+@@ -655,6 +884,7 @@ impl AtomicDrmSurface {
+             self.crtc,
+             Some(pending.blob),
+             value,
++            Some(&pending.resolved_color),
+             &pending.connectors,
+             &[],
+             [&plane_config],
+@@ -685,6 +915,214 @@ impl AtomicDrmSurface {
+         Ok(())
+     }
+ 
++    /// Returns the colorspaces supported by the given connector's `Colorspace` property.
++    ///
++    /// Contains at least [`Colorspace::Default`], which is also the only entry if the
++    /// connector has no `Colorspace` property at all.
++    pub fn supported_colorspaces(&self, conn: connector::Handle) -> Result<Vec<Colorspace>, Error> {
++        if !self.active.load(Ordering::SeqCst) {
++            return Err(Error::DeviceInactive);
++        }
++
++        let prop = match self
++            .prop_mapping
++            .read()
++            .unwrap()
++            .conn_prop_handle(conn, "Colorspace")
++        {
++            Ok(prop) => prop,
++            Err(_) => return Ok(vec![Colorspace::Default]),
++        };
++
++        let info = self.fd.get_property(prop).map_err(|source| {
++            Error::Access(AccessError {
++                errmsg: "Failed to query Colorspace property",
++                dev: self.fd.dev_path(),
++                source,
++            })
++        })?;
++
++        let mut supported = vec![Colorspace::Default];
++        if let property::ValueType::Enum(values) = info.value_type() {
++            let (_, enums) = values.values();
++            supported.extend(
++                enums
++                    .iter()
++                    .filter_map(|e| e.name().to_str().ok())
++                    .filter_map(Colorspace::from_kernel_name)
++                    .filter(|cs| *cs != Colorspace::Default),
++            );
++        }
++        Ok(supported)
++    }
++
++    /// Returns whether the given connector supports the `HDR_OUTPUT_METADATA` property.
++    pub fn hdr_metadata_supported(&self, conn: connector::Handle) -> Result<bool, Error> {
++        if !self.active.load(Ordering::SeqCst) {
++            return Err(Error::DeviceInactive);
++        }
++
++        Ok(self
++            .prop_mapping
++            .read()
++            .unwrap()
++            .conn_prop_handle(conn, "HDR_OUTPUT_METADATA")
++            .is_ok())
++    }
++
++    /// Returns the valid range of the given connector's `max bpc` property, or `None` if the
++    /// connector has no such property.
++    pub fn max_bpc_range(&self, conn: connector::Handle) -> Result<Option<RangeInclusive<u32>>, Error> {
++        if !self.active.load(Ordering::SeqCst) {
++            return Err(Error::DeviceInactive);
++        }
++
++        let prop = match self
++            .prop_mapping
++            .read()
++            .unwrap()
++            .conn_prop_handle(conn, "max bpc")
++        {
++            Ok(prop) => prop,
++            Err(_) => return Ok(None),
++        };
++
++        let info = self.fd.get_property(prop).map_err(|source| {
++            Error::Access(AccessError {
++                errmsg: "Failed to query max bpc property",
++                dev: self.fd.dev_path(),
++                source,
++            })
++        })?;
++
++        Ok(match info.value_type() {
++            property::ValueType::UnsignedRange(min, max) => Some(min as u32..=max as u32),
++            _ => None,
++        })
++    }
++
++    /// Returns the currently pending [`ConnectorColorState`].
++    pub fn pending_color_state(&self) -> ConnectorColorState {
++        self.pending.read().unwrap().color_state
++    }
++
++    /// Returns the currently active [`ConnectorColorState`].
++    pub fn current_color_state(&self) -> ConnectorColorState {
++        self.state.read().unwrap().color_state
++    }
++
++    /// Stages a new [`ConnectorColorState`] to be applied on the next commit.
++    ///
++    /// The state is validated with a `TEST_ONLY` commit, but only applied by the next
++    /// [`commit`](Self::commit). Unlike VRR, color properties are never applied via
++    /// [`page_flip`](Self::page_flip): some drivers treat e.g. a `Colorspace` change as
++    /// requiring a full modeset and can misbehave badly (up to hanging the display pipe)
++    /// when connector color properties are committed without complete CRTC/plane state.
++    /// The kernel latches connector property values, so page flips after the commit keep
++    /// the signalled state without re-emitting it.
++    pub fn use_color_state(&self, color_state: ConnectorColorState) -> Result<(), Error> {
++        if !self.active.load(Ordering::SeqCst) {
++            return Err(Error::DeviceInactive);
++        }
++
++        let current = self.state.read().unwrap();
++        let mut pending = self.pending.write().unwrap();
++        if pending.color_state == color_state {
++            return Ok(());
++        }
++
++        let destroy_blob = |blob: property::Value<'static>| {
++            if let property::Value::Blob(id) = blob {
++                if id != 0 {
++                    if let Err(err) = self.fd.destroy_property_blob(id) {
++                        warn!("Failed to destroy HDR metadata property blob: {}", err);
++                    }
++                }
++            }
++        };
++
++        let hdr_blob = match color_state.hdr_metadata {
++            Some(meta) => self
++                .fd
++                .create_property_blob(&color::ffi::HdrOutputMetadata::from(meta))
++                .map_err(|source| {
++                    Error::Access(AccessError {
++                        errmsg: "Failed to create HDR metadata property blob",
++                        dev: self.fd.dev_path(),
++                        source,
++                    })
++                })?,
++            None => property::Value::Blob(0),
++        };
++
++        let prop_mapping = self.prop_mapping.read().unwrap();
++        let resolved = match resolve_color_state(
++            &*self.fd,
++            &prop_mapping,
++            &color_state,
++            hdr_blob,
++            pending.connectors.iter().copied(),
++        ) {
++            Ok(resolved) => resolved,
++            Err(err) => {
++                destroy_blob(hdr_blob);
++                return Err(err);
++            }
++        };
++
++        let res = (|| {
++            let test_buffer = self.create_test_buffer(pending.mode.size(), self.plane)?;
++            let plane_config = PlaneState {
++                handle: self.plane,
++                config: Some(PlaneConfig {
++                    src: Rectangle::from_size(pending.mode.size().into()).to_f64(),
++                    dst: Rectangle::from_size(
++                        (pending.mode.size().0 as i32, pending.mode.size().1 as i32).into(),
++                    ),
++                    transform: Transform::Normal,
++                    alpha: 1.0,
++                    damage_clips: None,
++                    fb: test_buffer.fb,
++                    fence: None,
++                }),
++            };
++
++            let req = AtomicRequest::build_request(
++                &prop_mapping,
++                self.crtc,
++                Some(pending.blob),
++                pending.vrr,
++                Some(&resolved),
++                &pending.connectors,
++                &[],
++                [&plane_config],
++            )?;
++
++            self.fd
++                .atomic_commit(
++                    AtomicCommitFlags::ALLOW_MODESET | AtomicCommitFlags::TEST_ONLY,
++                    req.build()?,
++                )
++                .map_err(|_| Error::TestFailed(self.crtc))
++        })();
++
++        if let Err(err) = res {
++            destroy_blob(hdr_blob);
++            return Err(err);
++        }
++
++        // Destroy a previously staged blob that was never committed. A committed blob
++        // (referenced by the current state) is destroyed by `commit` once it is replaced.
++        let old_blob = std::mem::replace(&mut pending.resolved_color.hdr_blob, property::Value::Blob(0));
++        if old_blob != current.resolved_color.hdr_blob {
++            destroy_blob(old_blob);
++        }
++
++        pending.color_state = color_state;
++        pending.resolved_color = resolved;
++        Ok(())
++    }
++
+     pub fn commit_pending(&self) -> bool {
+         *self.pending.read().unwrap() != *self.state.read().unwrap()
+     }
+@@ -725,6 +1163,7 @@ impl AtomicDrmSurface {
+             self.crtc,
+             Some(pending.blob),
+             pending.vrr,
++            Some(&pending.resolved_color),
+             &pending_conns,
+             removed,
+             &*planes,
+@@ -797,6 +1236,7 @@ impl AtomicDrmSurface {
+                 self.crtc,
+                 Some(pending.blob),
+                 pending.vrr,
++                Some(&pending.resolved_color),
+                 &pending_conns,
+                 removed,
+                 &*planes,
+@@ -815,6 +1255,17 @@ impl AtomicDrmSurface {
+                         warn!("Failed to destroy old mode property blob: {}", err);
+                     }
+                 }
++                // Like the mode blob: once the property moves off the old metadata blob, the
++                // kernel keeps it alive as long as needed, so it's safe to release it now.
++                if current.resolved_color.hdr_blob != pending.resolved_color.hdr_blob {
++                    if let property::Value::Blob(id) = current.resolved_color.hdr_blob {
++                        if id != 0 {
++                            if let Err(err) = self.fd.destroy_property_blob(id) {
++                                warn!("Failed to destroy old HDR metadata property blob: {}", err);
++                            }
++                        }
++                    }
++                }
+ 
+                 // new config
+                 req
+@@ -879,11 +1330,15 @@ impl AtomicDrmSurface {
+ 
+         // page flips work just like commits with fewer parameters..
+         let prop_mapping = self.prop_mapping.read().unwrap();
++        // Connector color properties are deliberately omitted (`None`): the kernel latches
++        // them from the last commit, and re-emitting connector state on every flip makes the
++        // kernel re-run its modeset checks and can cause sinks to renegotiate infoframes.
+         let req = AtomicRequest::build_request(
+             &prop_mapping,
+             self.crtc,
+             None,
+             self.state.read().unwrap().vrr,
++            None,
+             [],
+             [],
+             &*planes,
+@@ -1022,6 +1477,28 @@ impl AtomicDrmSurface {
+         let old_blob = std::mem::replace(&mut pending.blob, blob);
+         let _ = self.fd.destroy_property_blob(old_blob.into());
+ 
++        // Re-initialize the HDR metadata blob, which might have gotten lost after
++        // suspend/resume; the pending color state then re-asserts itself on the next commit,
++        // since the re-read current state reflects whatever survived.
++        if let Some(meta) = pending.color_state.hdr_metadata {
++            let hdr_blob = self
++                .fd
++                .create_property_blob(&color::ffi::HdrOutputMetadata::from(meta))
++                .map_err(|source| {
++                    Error::Access(AccessError {
++                        errmsg: "Failed to create HDR metadata property blob",
++                        dev: self.fd.dev_path(),
++                        source,
++                    })
++                })?;
++            let old_blob = std::mem::replace(&mut pending.resolved_color.hdr_blob, hdr_blob);
++            if let property::Value::Blob(id) = old_blob {
++                if id != 0 {
++                    let _ = self.fd.destroy_property_blob(id);
++                }
++            }
++        }
++
+         Ok(())
+     }
+ 
+@@ -1140,15 +1617,42 @@ impl<'a> AtomicRequest<'a> {
+         }
+     }
+ 
+-    fn set_connector(&mut self, conn: connector::Handle, crtc: crtc::Handle) -> Result<(), Error> {
++    fn set_connector(
++        &mut self,
++        conn: connector::Handle,
++        crtc: crtc::Handle,
++        color: Option<&ResolvedColorState>,
++    ) -> Result<(), Error> {
+         let connector_props = self.connector_props.entry(conn).or_default();
+         connector_props.insert("CRTC_ID", property::Value::CRTC(Some(crtc)));
++        if let Some(color) = color {
++            if let Some(value) = color.colorspace_values.get(&conn) {
++                connector_props.insert("Colorspace", property::Value::Unknown(*value));
++            }
++            if self.mapping.conn_prop_handle(conn, "HDR_OUTPUT_METADATA").is_ok() {
++                connector_props.insert("HDR_OUTPUT_METADATA", color.hdr_blob);
++            }
++            if let Some(max_bpc) = color.max_bpc {
++                if self.mapping.conn_prop_handle(conn, "max bpc").is_ok() {
++                    connector_props.insert("max bpc", property::Value::UnsignedRange(max_bpc));
++                }
++            }
++        }
+         Ok(())
+     }
+ 
+     fn reset_connector(&mut self, conn: connector::Handle) -> Result<(), Error> {
+         let connector_props = self.connector_props.entry(conn).or_default();
+         connector_props.insert("CRTC_ID", property::Value::CRTC(None));
++        // Reset color signalling, so the next KMS client starts from a defined SDR state.
++        // `max bpc` is left alone; there is no meaningful default to restore.
++        if self.mapping.conn_prop_handle(conn, "Colorspace").is_ok() {
++            // Default == DRM_MODE_COLORIMETRY_DEFAULT, a kernel uapi constant
++            connector_props.insert("Colorspace", property::Value::Unknown(0));
++        }
++        if self.mapping.conn_prop_handle(conn, "HDR_OUTPUT_METADATA").is_ok() {
++            connector_props.insert("HDR_OUTPUT_METADATA", property::Value::Blob(0));
++        }
+         Ok(())
+     }
+ 
+@@ -1336,12 +1840,35 @@ impl<'a> AtomicRequest<'a> {
+         }
+     }
+ 
+-    fn set_connector(&mut self, conn: connector::Handle, crtc: crtc::Handle) -> Result<(), Error> {
++    fn set_connector(
++        &mut self,
++        conn: connector::Handle,
++        crtc: crtc::Handle,
++        color: Option<&ResolvedColorState>,
++    ) -> Result<(), Error> {
+         self.request.add_property(
+             conn,
+             self.mapping.conn_prop_handle(conn, "CRTC_ID")?,
+             property::Value::CRTC(Some(crtc)),
+         );
++        if let Some(color) = color {
++            if let Some(value) = color.colorspace_values.get(&conn) {
++                self.request.add_property(
++                    conn,
++                    self.mapping.conn_prop_handle(conn, "Colorspace")?,
++                    property::Value::Unknown(*value),
++                );
++            }
++            if let Ok(prop) = self.mapping.conn_prop_handle(conn, "HDR_OUTPUT_METADATA") {
++                self.request.add_property(conn, prop, color.hdr_blob);
++            }
++            if let Some(max_bpc) = color.max_bpc {
++                if let Ok(prop) = self.mapping.conn_prop_handle(conn, "max bpc") {
++                    self.request
++                        .add_property(conn, prop, property::Value::UnsignedRange(max_bpc));
++                }
++            }
++        }
+         Ok(())
+     }
+ 
+@@ -1351,6 +1878,15 @@ impl<'a> AtomicRequest<'a> {
+             self.mapping.conn_prop_handle(conn, "CRTC_ID")?,
+             property::Value::CRTC(None),
+         );
++        // Reset color signalling, so the next KMS client starts from a defined SDR state.
++        // `max bpc` is left alone; there is no meaningful default to restore.
++        if let Ok(prop) = self.mapping.conn_prop_handle(conn, "Colorspace") {
++            // Default == DRM_MODE_COLORIMETRY_DEFAULT, a kernel uapi constant
++            self.request.add_property(conn, prop, property::Value::Unknown(0));
++        }
++        if let Ok(prop) = self.mapping.conn_prop_handle(conn, "HDR_OUTPUT_METADATA") {
++            self.request.add_property(conn, prop, property::Value::Blob(0));
++        }
+         Ok(())
+     }
+ 
+@@ -1607,11 +2143,13 @@ impl<'a> AtomicRequest<'a> {
+ }
+ 
+ impl<'a> AtomicRequest<'a> {
++    #[allow(clippy::too_many_arguments)]
+     fn build_request(
+         mapping: &'a PropMapping,
+         crtc: crtc::Handle,
+         blob: Option<property::Value<'static>>,
+         vrr: bool,
++        color: Option<&ResolvedColorState>,
+         connectors: impl IntoIterator<Item = &'a connector::Handle>,
+         removed_connectors: impl IntoIterator<Item = &'a connector::Handle>,
+         planes: impl IntoIterator<Item = &'a PlaneState<'a>>,
+@@ -1622,8 +2160,9 @@ impl<'a> AtomicRequest<'a> {
+         // for different drm objects (crtc, plane, connector, ...).
+ 
+         // for every connector that is new, we need to set our crtc_id
++        // (and the color state, if this is a full commit rather than a page flip)
+         for conn in connectors {
+-            req.set_connector(*conn, crtc)?;
++            req.set_connector(*conn, crtc, color)?;
+         }
+ 
+         // for every connector that got removed, we need to set no crtc_id.
+diff --git a/src/backend/drm/surface/mod.rs b/src/backend/drm/surface/mod.rs
+index 677fa1328..cdefcf422 100644
+--- a/src/backend/drm/surface/mod.rs
++++ b/src/backend/drm/surface/mod.rs
+@@ -1,4 +1,5 @@
+ use std::io;
++use std::ops::RangeInclusive;
+ use std::os::unix::io::{AsFd, BorrowedFd};
+ use std::sync::Arc;
+ use std::sync::atomic::Ordering;
+@@ -13,7 +14,10 @@ pub(super) mod atomic;
+ pub(super) mod gbm;
+ pub(super) mod legacy;
+ use super::{
+-    DrmDeviceFd, PlaneClaim, PlaneInfo, PlaneType, Planes, device::PlaneClaimStorage, error::Error,
++    DrmDeviceFd, PlaneClaim, PlaneInfo, PlaneType, Planes,
++    color::{Colorspace, ConnectorColorState},
++    device::PlaneClaimStorage,
++    error::Error,
+     plane_type,
+ };
+ use crate::utils::DevPath;
+@@ -351,6 +355,87 @@ impl DrmSurface {
+         }
+     }
+ 
++    /// Returns the colorspaces supported by the given connector's `Colorspace` property.
++    ///
++    /// Contains at least [`Colorspace::Default`], which is also the only entry if the
++    /// connector has no `Colorspace` property or the underlying implementation is using the
++    /// legacy DRM api.
++    pub fn supported_colorspaces(&self, conn: connector::Handle) -> Result<Vec<Colorspace>, Error> {
++        match &*self.internal {
++            DrmSurfaceInternal::Atomic(surf) => surf.supported_colorspaces(conn),
++            DrmSurfaceInternal::Legacy(_) => Ok(vec![Colorspace::Default]),
++        }
++    }
++
++    /// Returns whether the given connector supports the `HDR_OUTPUT_METADATA` property.
++    ///
++    /// Note: This will always return `false` if the underlying implementation is using the
++    /// legacy DRM api.
++    pub fn hdr_metadata_supported(&self, conn: connector::Handle) -> Result<bool, Error> {
++        match &*self.internal {
++            DrmSurfaceInternal::Atomic(surf) => surf.hdr_metadata_supported(conn),
++            DrmSurfaceInternal::Legacy(_) => Ok(false),
++        }
++    }
++
++    /// Returns the valid range of the given connector's `max bpc` property, or `None` if the
++    /// connector has no such property or the underlying implementation is using the legacy
++    /// DRM api.
++    pub fn max_bpc_range(&self, conn: connector::Handle) -> Result<Option<RangeInclusive<u32>>, Error> {
++        match &*self.internal {
++            DrmSurfaceInternal::Atomic(surf) => surf.max_bpc_range(conn),
++            DrmSurfaceInternal::Legacy(_) => Ok(None),
++        }
++    }
++
++    /// Returns the [`ConnectorColorState`] to be used after the next commit.
++    pub fn pending_color_state(&self) -> ConnectorColorState {
++        match &*self.internal {
++            DrmSurfaceInternal::Atomic(surf) => surf.pending_color_state(),
++            DrmSurfaceInternal::Legacy(_) => ConnectorColorState::default(),
++        }
++    }
++
++    /// Returns the currently active [`ConnectorColorState`].
++    pub fn current_color_state(&self) -> ConnectorColorState {
++        match &*self.internal {
++            DrmSurfaceInternal::Atomic(surf) => surf.current_color_state(),
++            DrmSurfaceInternal::Legacy(_) => ConnectorColorState::default(),
++        }
++    }
++
++    /// Stages a new [`ConnectorColorState`] (colorspace, HDR metadata, max bpc) to be applied
++    /// on the next commit.
++    ///
++    /// A change to the color state causes [`DrmSurface::commit_pending`] to return `true`; the
++    /// state is applied together with the mode, CRTC and plane state in a *single* atomic
++    /// commit. It is never applied via page flips: some drivers treat connector color property
++    /// changes as requiring a full modeset and misbehave when they are committed with
++    /// incomplete pipeline state.
++    ///
++    /// Use [`supported_colorspaces`](DrmSurface::supported_colorspaces),
++    /// [`hdr_metadata_supported`](DrmSurface::hdr_metadata_supported) and
++    /// [`max_bpc_range`](DrmSurface::max_bpc_range) to probe for driver support, and the
++    /// sink's EDID (e.g. via `smithay-drm-extras`) for what the connected display can accept.
++    ///
++    /// Fails with [`Error::UnknownProperty`] if the state requests a property (or colorspace)
++    /// a connector doesn't expose, or on the legacy DRM api for any non-default state.
++    pub fn use_color_state(&self, state: ConnectorColorState) -> Result<(), Error> {
++        match &*self.internal {
++            DrmSurfaceInternal::Atomic(surf) => surf.use_color_state(state),
++            DrmSurfaceInternal::Legacy(_) => {
++                if state == ConnectorColorState::default() {
++                    Ok(())
++                } else {
++                    Err(Error::UnknownProperty {
++                        handle: self.crtc.into(),
++                        name: "Colorspace",
++                    })
++                }
++            }
++        }
++    }
++
+     /// Disables the given plane.
+     ///
+     /// Errors if the plane is not supported by this crtc or if the underlying
+diff --git a/src/backend/renderer/gles/mod.rs b/src/backend/renderer/gles/mod.rs
+index 913239b62..439546b7a 100644
+--- a/src/backend/renderer/gles/mod.rs
++++ b/src/backend/renderer/gles/mod.rs
+@@ -404,6 +404,10 @@ pub struct GlesRenderer {
+     tex_program: GlesTexProgram,
+     solid_program: GlesSolidProgram,
+ 
++    // frame defaults
++    default_tex_program_override: Option<(GlesTexProgram, Vec<Uniform<'static>>)>,
++    solid_color_transform: Option<Box<dyn Fn(Color32F) -> Color32F>>,
++
+     // caches
+     buffers: Vec<GlesBuffer>,
+     dmabuf_cache: HashMap<WeakDmabuf, GlesTexture>,
+@@ -742,6 +746,8 @@ impl GlesRenderer {
+ 
+             tex_program,
+             solid_program,
++            default_tex_program_override: None,
++            solid_color_transform: None,
+             vbos,
+             min_filter: TextureFilter::Linear,
+             max_filter: TextureFilter::Linear,
+@@ -2180,6 +2186,28 @@ impl GlesRenderer {
+             )
+         }
+     }
++
++    /// Sets a default texture-program override that every subsequently created [`GlesFrame`]
++    /// starts with, as if [`GlesFrame::override_default_tex_program`] was called on it.
++    ///
++    /// This allows overriding the default texture shader for frames created internally, e.g.
++    /// by `DrmCompositor`. `None` (the default) restores the built-in texture shader.
++    pub fn set_default_tex_program_override(
++        &mut self,
++        program_override: Option<(GlesTexProgram, Vec<Uniform<'static>>)>,
++    ) {
++        self.default_tex_program_override = program_override;
++    }
++
++    /// Sets a transform applied to every solid color drawn by this renderer, including
++    /// [`Frame::clear`] and the colors of `SolidColorRenderElement`s.
++    ///
++    /// Solid colors are drawn by a fixed shader that custom texture programs cannot affect;
++    /// this hook lets compositors color-manage them (e.g. encode into an HDR blend space).
++    /// `None` (the default) draws colors unmodified.
++    pub fn set_solid_color_transform(&mut self, transform: Option<Box<dyn Fn(Color32F) -> Color32F>>) {
++        self.solid_color_transform = transform;
++    }
+ }
+ 
+ impl GlesFrame<'_, '_> {
+@@ -2313,6 +2341,7 @@ impl Renderer for GlesRenderer {
+         let current_projection = (flip180 * transform.matrix() * renderer).into();
+         let span = span!(parent: &self.span, Level::DEBUG, "renderer_gles2_frame", current_projection = ?current_projection, size = ?output_size, transform = ?transform).entered();
+ 
++        let tex_program_override = self.default_tex_program_override.clone();
+         Ok(GlesFrame {
+             renderer: self,
+             target,
+@@ -2320,7 +2349,7 @@ impl Renderer for GlesRenderer {
+             current_projection,
+             transform,
+             size: output_size,
+-            tex_program_override: None,
++            tex_program_override,
+             finished: AtomicBool::new(false),
+ 
+             span,
+@@ -2619,6 +2648,22 @@ impl GlesFrame<'_, '_> {
+         self.tex_program_override = None;
+     }
+ 
++    /// Takes the current texture-program override, leaving none in place.
++    ///
++    /// Use together with [`GlesFrame::set_tex_program_override`] to temporarily suspend a
++    /// frame-wide override around individual draws and restore it afterwards.
++    pub fn take_tex_program_override(&mut self) -> Option<(GlesTexProgram, Vec<Uniform<'static>>)> {
++        self.tex_program_override.take()
++    }
++
++    /// Sets (or clears) the texture-program override for the rest of this frame.
++    pub fn set_tex_program_override(
++        &mut self,
++        program_override: Option<(GlesTexProgram, Vec<Uniform<'static>>)>,
++    ) {
++        self.tex_program_override = program_override;
++    }
++
+     /// Draw a solid color to the current target at the specified destination with the specified color.
+     #[instrument(level = "trace", skip(self), parent = &self.span)]
+     #[profiling::function]
+@@ -2632,6 +2677,11 @@ impl GlesFrame<'_, '_> {
+             return Ok(());
+         }
+ 
++        let color = match &self.renderer.solid_color_transform {
++            Some(transform) => transform(color),
++            None => color,
++        };
++
+         let mut mat = Mat3::IDENTITY;
+         mat = self.current_projection * mat;
+ 
+diff --git a/src/wayland/color/management/mod.rs b/src/wayland/color/management/mod.rs
+new file mode 100644
+index 000000000..4563acbfd
+--- /dev/null
++++ b/src/wayland/color/management/mod.rs
+@@ -0,0 +1,1750 @@
++//! Implementation of the wp-color-management-v1 protocol (the stabilized staging version
++//! shipped in wayland-protocols).
++//!
++//! Clients use this protocol to describe the colorimetry of their surface contents (e.g.
++//! BT.2020 primaries with the ST 2084 PQ transfer function for HDR video) by creating
++//! parametric image descriptions and attaching them to a `wl_surface`. The attached
++//! description is double-buffered surface state; the committed value can be read with
++//! [`get_surface_description`]. What the compositor *does* with that information (HDR
++//! signalling, color conversion, tone mapping) is entirely up to the compositor — see e.g.
++//! [`ConnectorColorState`](crate::backend::drm::ConnectorColorState) for signalling HDR on a
++//! DRM connector.
++//!
++//! Only *parametric* image descriptions with *named* transfer functions are supported;
++//! ICC-file descriptions are rejected with `unsupported_feature`. The pre-defined
++//! Windows-scRGB and Windows-BT.2100 descriptions are available via
++//! [`Feature::WindowsScrgb`] / [`Feature::WindowsBt2100`] and are flagged as
++//! [`windows_scrgb`](ImageDescription::windows_scrgb) /
++//! [`windows_bt2100`](ImageDescription::windows_bt2100), exempting them from any tone mapping
++//! the compositor performs. The compositor chooses which transfer functions, primaries, features
++//! and rendering intents to advertise when creating the
++//! [`ColorManagementState`]. Mastering display metadata
++//! (target color volume) is supported via [`Feature::SetMasteringDisplayPrimaries`], including
++//! target volumes exceeding the primary color volume via [`Feature::ExtendedTargetVolume`];
++//! without the latter, such descriptions fail gracefully as the protocol recommends.
++//! Source image description primaries may also be set to arbitrary values via
++//! [`Feature::SetPrimaries`].
++//!
++//! ## Usage
++//!
++//! Implement [`ColorManagementHandler`], create a [`ColorManagementState`] and route the
++//! protocol objects with the crate-wide [`delegate_dispatch2!`](crate::delegate_dispatch2)
++//! macro. In your rendering/output logic, read the committed description of relevant
++//! surfaces with [`get_surface_description`].
++
++use std::sync::Mutex;
++
++use tracing::{debug, trace};
++use wayland_protocols::wp::color_management::v1::server::{
++    wp_color_management_output_v1::{self, WpColorManagementOutputV1},
++    wp_color_management_surface_feedback_v1::{self, WpColorManagementSurfaceFeedbackV1},
++    wp_color_management_surface_v1::{self, WpColorManagementSurfaceV1},
++    wp_color_manager_v1::{self, WpColorManagerV1},
++    wp_image_description_creator_params_v1::{self, WpImageDescriptionCreatorParamsV1},
++    wp_image_description_info_v1::WpImageDescriptionInfoV1,
++    wp_image_description_v1::{self, WpImageDescriptionV1},
++};
++use wayland_server::protocol::wl_output::WlOutput;
++use wayland_server::protocol::wl_surface::WlSurface;
++use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, Weak};
++
++use crate::output::Output;
++use crate::wayland::compositor::{self, Cacheable};
++use crate::wayland::{Dispatch2, GlobalDispatch2};
++
++pub use wp_color_manager_v1::{Feature, Primaries, RenderIntent, TransferFunction};
++
++const VERSION: u32 = 3;
++
++/// Whether a transfer function may be advertised to a client that bound the given version:
++/// deprecated entries must not be sent to v2+ clients, entries added in v2 don't exist for v1
++/// clients.
++fn tf_visible(tf: TransferFunction, version: u32) -> bool {
++    match tf {
++        // Deprecated since version 2 (ambiguous sRGB curves).
++        TransferFunction::Srgb | TransferFunction::ExtSrgb => version < 2,
++        // Added in version 2.
++        TransferFunction::CompoundPower24 => version >= 2,
++        _ => true,
++    }
++}
++
++/// Whether a feature may be advertised to a client that bound the given version.
++fn feature_visible(feature: Feature, version: u32) -> bool {
++    match feature {
++        // create_windows_bt2100 was added in version 3.
++        Feature::WindowsBt2100 => version >= 3,
++        _ => true,
++    }
++}
++
++/// Whether a rendering intent may be advertised to a client that bound the given version.
++fn intent_visible(intent: RenderIntent, version: u32) -> bool {
++    match intent {
++        // Added in version 2.
++        RenderIntent::AbsoluteNoAdaptation => version >= 2,
++        _ => true,
++    }
++}
++
++/// CIE 1931 xy chromaticities of a set of primaries and their white point, in protocol wire
++/// units (coordinate multiplied by 1,000,000).
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct Chromaticities {
++    /// The red primary as (x, y).
++    pub red: (i32, i32),
++    /// The green primary as (x, y).
++    pub green: (i32, i32),
++    /// The blue primary as (x, y).
++    pub blue: (i32, i32),
++    /// The white point as (x, y).
++    pub white: (i32, i32),
++}
++
++/// The primary color volume of an image description: either a named set of primaries
++/// (`set_primaries_named`) or raw chromaticity coordinates (`set_primaries`). Exactly one is
++/// set on a created description; both `None` only occurs mid-build.
++#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
++pub struct PrimariesOption {
++    /// The named primaries last set.
++    pub named: Option<Primaries>,
++    /// The actual raw primaries.
++    pub values: Option<Chromaticities>,
++}
++
++impl Chromaticities {
++    /// The chromaticities of a named set of primaries, per ITU-T H.273 (and the respective
++    /// defining standards referenced by the protocol).
++    pub const fn from_named(primaries: Primaries) -> Self {
++        const D65: (i32, i32) = (312_700, 329_000);
++        const C: (i32, i32) = (310_000, 316_000);
++        match primaries {
++            Primaries::Srgb => Self {
++                red: (640_000, 330_000),
++                green: (300_000, 600_000),
++                blue: (150_000, 60_000),
++                white: D65,
++            },
++            Primaries::PalM => Self {
++                red: (670_000, 330_000),
++                green: (210_000, 710_000),
++                blue: (140_000, 80_000),
++                white: C,
++            },
++            Primaries::Pal => Self {
++                red: (640_000, 330_000),
++                green: (290_000, 600_000),
++                blue: (150_000, 60_000),
++                white: D65,
++            },
++            Primaries::Ntsc => Self {
++                red: (630_000, 340_000),
++                green: (310_000, 595_000),
++                blue: (155_000, 70_000),
++                white: D65,
++            },
++            Primaries::GenericFilm => Self {
++                red: (681_000, 319_000),
++                green: (243_000, 692_000),
++                blue: (145_000, 49_000),
++                white: C,
++            },
++            Primaries::Bt2020 => Self {
++                red: (708_000, 292_000),
++                green: (170_000, 797_000),
++                blue: (131_000, 46_000),
++                white: D65,
++            },
++            Primaries::Cie1931Xyz => Self {
++                red: (1_000_000, 0),
++                green: (0, 1_000_000),
++                blue: (0, 0),
++                white: (333_333, 333_333),
++            },
++            Primaries::DciP3 => Self {
++                red: (680_000, 320_000),
++                green: (265_000, 690_000),
++                blue: (150_000, 60_000),
++                white: (314_000, 351_000),
++            },
++            Primaries::DisplayP3 => Self {
++                red: (680_000, 320_000),
++                green: (265_000, 690_000),
++                blue: (150_000, 60_000),
++                white: D65,
++            },
++            Primaries::AdobeRgb => Self {
++                red: (640_000, 330_000),
++                green: (210_000, 710_000),
++                blue: (150_000, 60_000),
++                white: D65,
++            },
++            // Named primaries added by future protocol versions; they cannot be advertised or
++            // accepted by this implementation, so this is unreachable for stored descriptions.
++            _ => Self {
++                red: (640_000, 330_000),
++                green: (300_000, 600_000),
++                blue: (150_000, 60_000),
++                white: D65,
++            },
++        }
++    }
++
++    /// Whether the chromaticity gamut of `other` (its primaries and white point) lies entirely
++    /// inside (or on the boundary of) the RGB triangle of `self`.
++    ///
++    /// This is the 2D gamut-containment check used to decide whether a target color volume
++    /// stays within the primary color volume.
++    pub fn gamut_contains(&self, other: &Chromaticities) -> bool {
++        [other.red, other.green, other.blue, other.white]
++            .into_iter()
++            .all(|p| point_in_triangle(p, self.red, self.green, self.blue))
++    }
++
++    /// Cast dynamically from PrimariesOption
++    pub const fn from_option(primaries: PrimariesOption) -> Option<Chromaticities> {
++        match (primaries.values, primaries.named) {
++            (Some(val), None) => Some(val),
++            (None, Some(val)) => Some(Chromaticities::from_named(val)),
++            (None, None) => None,
++            (Some(_val), Some(_otherval)) => None, // Should not happen
++        }
++    }
++}
++
++/// Whether `p` lies inside (or on an edge of) the triangle `(a, b, c)`, in exact integer
++/// arithmetic and independent of winding order.
++fn point_in_triangle(p: (i32, i32), a: (i32, i32), b: (i32, i32), c: (i32, i32)) -> bool {
++    fn cross(o: (i32, i32), a: (i32, i32), b: (i32, i32)) -> i64 {
++        let (ox, oy) = (o.0 as i64, o.1 as i64);
++        let (ax, ay) = (a.0 as i64, a.1 as i64);
++        let (bx, by) = (b.0 as i64, b.1 as i64);
++        (ax - ox) * (by - oy) - (ay - oy) * (bx - ox)
++    }
++    let d1 = cross(a, b, p);
++    let d2 = cross(b, c, p);
++    let d3 = cross(c, a, p);
++    let has_neg = d1 < 0 || d2 < 0 || d3 < 0;
++    let has_pos = d1 > 0 || d2 > 0 || d3 > 0;
++    !(has_neg && has_pos)
++}
++
++/// A parsed, immutable parametric image description.
++///
++/// Only named transfer functions and primaries are representable, since those are the only
++/// ones this implementation advertises.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct ImageDescription {
++    /// The transfer characteristics of the content.
++    pub transfer: TransferFunction,
++    /// The color primaries of the content.
++    pub primaries: PrimariesOption,
++    /// Maximum content light level in cd/m², if the client provided it.
++    pub max_cll: Option<u32>,
++    /// Maximum frame-average light level in cd/m², if provided.
++    pub max_fall: Option<u32>,
++    /// Mastering display luminance as (min in 0.0001 cd/m², max in cd/m²), if provided.
++    pub mastering_luminance: Option<(u32, u32)>,
++    /// Mastering display primaries and white point (SMPTE ST 2086), if provided. Together with
++    /// [`mastering_luminance`](Self::mastering_luminance) these define the target color volume.
++    ///
++    /// Coordinates are 1e6-scaled CIE 1931 xy; for DRM HDR metadata they can be bridged with
++    /// `CtaCoordinate::from_xy(x as f64 / 1e6, y as f64 / 1e6)`.
++    pub mastering_primaries: Option<Chromaticities>,
++    /// Content luminances as (min in 0.0001 cd/m², max in cd/m², reference white in cd/m²),
++    /// if provided via `set_luminances`.
++    pub luminances: Option<(u32, u32, u32)>,
++    /// Whether this is the pre-defined Windows-scRGB stimulus encoding (created via
++    /// `create_windows_scrgb`) rather than a client-authored parametric description.
++    ///
++    /// Windows-scRGB content is display-referred for a BT.2100/PQ-mode screen: compositors
++    /// implementing tone mapping must pass it through unmapped (clamping to the output volume
++    /// at most), unlike parametric descriptions with the same extended-linear transfer and
++    /// sRGB primaries, which describe content that may be tone mapped.
++    pub windows_scrgb: bool,
++    /// Whether this is the pre-defined Windows-BT.2100 stimulus encoding (created via
++    /// `create_windows_bt2100`) rather than a client-authored parametric description.
++    ///
++    /// Like Windows-scRGB it is display-referred for a BT.2100/PQ-mode screen and exempt from
++    /// tone mapping; the content itself is regular PQ/BT.2020 and composites like other PQ
++    /// content.
++    pub windows_bt2100: bool,
++}
++
++impl ImageDescription {
++    /// sRGB / sRGB — the default SDR description, also used for surfaces without an attached
++    /// description.
++    pub const SRGB: Self = Self {
++        transfer: TransferFunction::Srgb,
++        primaries: PrimariesOption {
++            named: Some(Primaries::Srgb),
++            values: None,
++        },
++        max_cll: None,
++        max_fall: None,
++        mastering_luminance: None,
++        mastering_primaries: None,
++        luminances: None,
++        windows_scrgb: false,
++        windows_bt2100: false,
++    };
++
++    /// The pre-defined Windows-scRGB stimulus encoding: sRGB primaries and white point with an
++    /// extended-linear transfer where R=G=B=1.0 corresponds to 80 cd/m² (up to 125.0 for
++    /// 10,000 cd/m²).
++    pub const WINDOWS_SCRGB: Self = Self {
++        transfer: TransferFunction::ExtLinear,
++        primaries: PrimariesOption {
++            named: Some(Primaries::Srgb),
++            values: None,
++        },
++        max_cll: None,
++        max_fall: None,
++        mastering_luminance: None,
++        // The protocol leaves the target color volume unknown ("anything between sRGB and
++        // BT.2100"); assume BT.2020 like KWin so consumers don't clip wide-gamut content.
++        mastering_primaries: Some(Chromaticities::from_named(Primaries::Bt2020)),
++        // 1.0 = 80 cd/m²; the protocol suggests assuming a 203 cd/m² (BT.2408) reference
++        // white. Reference above maximum is the extended-target-volume shape inherent to
++        // scRGB's escape-the-gamut encoding.
++        luminances: Some((0, 80, 203)),
++        windows_scrgb: true,
++        windows_bt2100: false,
++    };
++
++    /// The pre-defined Windows-BT.2100 stimulus encoding: BT.2020 primaries and white point
++    /// with the ST 2084 (PQ) transfer characteristic, as produced by Windows 10 driving an HDR
++    /// screen in BT.2100/PQ signalling mode.
++    pub const WINDOWS_BT2100: Self = Self {
++        transfer: TransferFunction::St2084Pq,
++        primaries: PrimariesOption {
++            named: Some(Primaries::Bt2020),
++            values: None,
++        },
++        max_cll: None,
++        max_fall: None,
++        mastering_luminance: None,
++        // The target color volume is unknown ("anything up to BT.2100"); it defaults to the
++        // container primaries.
++        mastering_primaries: None,
++        // PQ luminances with the protocol-suggested 203 cd/m² (BT.2408) reference white.
++        luminances: Some((50, 10_000, 203)),
++        windows_scrgb: false,
++        windows_bt2100: true,
++    };
++
++    /// Whether this description denotes HDR/wide-gamut content: an HDR or extended-range
++    /// transfer function (PQ, HLG or extended linear), BT.2020 primaries, or the
++    /// Windows-scRGB encoding.
++    pub fn is_hdr(&self) -> bool {
++        matches!(
++            self.transfer,
++            TransferFunction::St2084Pq | TransferFunction::Hlg | TransferFunction::ExtLinear
++        ) || self
++            .primaries
++            .named
++            .is_some_and(|named| named == Primaries::Bt2020)
++            || self.windows_scrgb
++    }
++
++    /// The primary color volume luminances as (min in 0.0001 cd/m², max in cd/m², reference
++    /// white in cd/m²): the explicit `set_luminances` values if the client provided them,
++    /// otherwise the defaults implied by the transfer function per the protocol
++    /// (PQ: 0.005/10,000/203; HLG: 0.005/1,000/203; BT.1886: 0.01/100/100; anything else the
++    /// sRGB defaults 0.2/80/80).
++    pub const fn luminances_or_default(&self) -> (u32, u32, u32) {
++        match self.luminances {
++            Some(lum) => lum,
++            None => match self.transfer {
++                TransferFunction::St2084Pq => (50, 10_000, 203),
++                TransferFunction::Hlg => (50, 1_000, 203),
++                TransferFunction::Bt1886 => (100, 100, 100),
++                _ => (2_000, 80, 80),
++            },
++        }
++    }
++
++    /// The peak luminance of the content in cd/m², for luminance mapping decisions such as
++    /// tone mapping to a less capable output.
++    ///
++    /// This is the tightest bound the description provides: the maximum content light level
++    /// if the client sent one, otherwise the mastering display's maximum luminance, otherwise
++    /// the primary color volume maximum (which for descriptions without explicit
++    /// `set_luminances` is the transfer function default, e.g. 10,000 cd/m² for PQ — see
++    /// [`Self::luminances_or_default`]).
++    pub const fn max_luminance(&self) -> u32 {
++        if let Some(max_cll) = self.max_cll {
++            return max_cll;
++        }
++        if let Some((_, max)) = self.mastering_luminance {
++            return max;
++        }
++        self.luminances_or_default().1
++    }
++}
++
++/// Double-buffered per-surface color management state.
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub struct ColorManagementSurfaceCachedState {
++    /// The image description attached to the surface, if any.
++    pub description: Option<ImageDescription>,
++    /// The rendering intent the client prefers for mapping the surface to outputs.
++    pub render_intent: RenderIntent,
++}
++
++impl Default for ColorManagementSurfaceCachedState {
++    fn default() -> Self {
++        Self {
++            description: None,
++            render_intent: RenderIntent::Perceptual,
++        }
++    }
++}
++
++impl Cacheable for ColorManagementSurfaceCachedState {
++    fn commit(&mut self, _dh: &DisplayHandle) -> Self {
++        *self
++    }
++
++    fn merge_into(self, into: &mut Self, _dh: &DisplayHandle) {
++        *into = self;
++    }
++}
++
++/// Returns the committed image description and rendering intent of a surface.
++pub fn get_surface_description(surface: &WlSurface) -> (Option<ImageDescription>, RenderIntent) {
++    compositor::with_states(surface, |states| {
++        let state = *states
++            .cached_state
++            .get::<ColorManagementSurfaceCachedState>()
++            .current();
++        (state.description, state.render_intent)
++    })
++}
++
++/// Per-surface color-management bookkeeping in the surface's data map: enforces the
++/// one-`wp_color_management_surface_v1`-per-surface rule and tracks the surface's feedback
++/// objects for `preferred_changed`.
++#[derive(Debug, Default)]
++struct ColorManagementSurfaceData {
++    attached: Mutex<bool>,
++    feedbacks: Mutex<Vec<WpColorManagementSurfaceFeedbackV1>>,
++    /// Identity of the last preferred description notified for this surface, for dedupe.
++    last_preferred: Mutex<Option<u32>>,
++}
++
++/// User data of a `wp_image_description_v1`: the parsed description it represents.
++#[derive(Debug)]
++pub struct ImageDescriptionData {
++    /// `None` for objects that got the `failed` event instead of `ready`; those can only be
++    /// destroyed.
++    desc: Option<ImageDescription>,
++}
++
++impl ImageDescriptionData {
++    /// The description this object represents, or `None` if creating it failed (the object
++    /// received the `failed` event and never became ready).
++    pub fn description(&self) -> Option<ImageDescription> {
++        self.desc
++    }
++}
++
++/// Accumulated parameters of a `wp_image_description_creator_params_v1`, validated on
++/// `create`.
++#[derive(Debug, Default)]
++pub struct ImageDescriptionBuilder {
++    transfer: Option<TransferFunction>,
++    primaries: PrimariesOption,
++    max_cll: Option<u32>,
++    max_fall: Option<u32>,
++    mastering_luminance: Option<(u32, u32)>,
++    mastering_primaries: Option<Chromaticities>,
++    luminances: Option<(u32, u32, u32)>,
++}
++
++/// Global data of `wp_color_manager_v1`, carrying the client visibility filter.
++pub struct ColorManagementGlobalData {
++    filter: Box<dyn Fn(&Client) -> bool + Send + Sync>,
++}
++
++impl std::fmt::Debug for ColorManagementGlobalData {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("ColorManagementGlobalData")
++            .finish_non_exhaustive()
++    }
++}
++
++/// Handler trait for wp-color-management-v1.
++pub trait ColorManagementHandler {
++    /// Returns the [`ColorManagementState`].
++    fn color_management_state(&mut self) -> &mut ColorManagementState;
++
++    /// Called when a surface's *pending* image description changed (set or unset). The
++    /// committed value becomes visible via [`get_surface_description`] after the next
++    /// `wl_surface.commit`; compositors typically re-evaluate color handling for the
++    /// surface's output on the next redraw.
++    fn image_description_changed(&mut self, _surface: &WlSurface) {}
++
++    /// The image description describing how the compositor presents the given output.
++    ///
++    /// Defaults to sRGB.
++    fn description_for_output(&mut self, _output: &Output) -> ImageDescription {
++        ImageDescription::SRGB
++    }
++
++    /// The image description the compositor would prefer the given surface to use, reported
++    /// via the surface feedback object.
++    ///
++    /// Defaults to sRGB.
++    fn preferred_description_for_surface(&mut self, _surface: &WlSurface) -> ImageDescription {
++        ImageDescription::SRGB
++    }
++
++    /// Schedules sending the information events for `info` (describing `desc`), to run
++    /// *after* the current request dispatch returns — see [`send_image_description_info`].
++    /// This MUST be deferred (e.g. via an event loop idle callback):
++    /// `wp_image_description_info_v1.done` is a destructor event, and destroying the object
++    /// inside the very callback that created it corrupts wayland-backend's bookkeeping (it
++    /// writes the new object's data after the callback returns, which would then be a
++    /// use-after-free).
++    fn schedule_image_description_info(&mut self, info: WpImageDescriptionInfoV1, desc: ImageDescription);
++}
++
++/// Sends the information events describing `desc` on `info`, terminating with the destructor
++/// `done` event. Must be called *outside* the request callback that created `info` (e.g. from
++/// an event-loop idle), via [`ColorManagementHandler::schedule_image_description_info`].
++pub fn send_image_description_info(info: &WpImageDescriptionInfoV1, desc: &ImageDescription) {
++    if !info.is_alive() {
++        return;
++    }
++    let container = Chromaticities::from_option(desc.primaries);
++    if let Some(primaries) = container {
++        info.primaries(
++            primaries.red.0,
++            primaries.red.1,
++            primaries.green.0,
++            primaries.green.1,
++            primaries.blue.0,
++            primaries.blue.1,
++            primaries.white.0,
++            primaries.white.1,
++        );
++    }
++    if let Some(named) = desc.primaries.named {
++        info.primaries_named(named);
++    }
++    info.tf_named(desc.transfer);
++    // The primary color volume luminances must always be sent; clients (e.g. winewayland's
++    // HDR display detection) read the reference white from here.
++    let (min_lum, max_lum, reference_lum) = desc.luminances_or_default();
++    info.luminances(min_lum, max_lum, reference_lum);
++    // The target color volume defaults to the primary color volume when no mastering display
++    // primaries were given, or fall back to sRGB.
++    let target = desc
++        .mastering_primaries
++        .unwrap_or(container.unwrap_or(Chromaticities::from_named(Primaries::Srgb)));
++    info.target_primaries(
++        target.red.0,
++        target.red.1,
++        target.green.0,
++        target.green.1,
++        target.blue.0,
++        target.blue.1,
++        target.white.0,
++        target.white.1,
++    );
++    // Likewise always sent: without mastering luminances the target volume has the primary
++    // color volume's luminance range.
++    let (target_min, target_max) = desc.mastering_luminance.unwrap_or((min_lum, max_lum));
++    info.target_luminance(target_min, target_max);
++    if let Some(max_cll) = desc.max_cll {
++        info.target_max_cll(max_cll);
++    }
++    if let Some(max_fall) = desc.max_fall {
++        info.target_max_fall(max_fall);
++    }
++    info.done();
++}
++
++/// State of the wp-color-management-v1 global.
++#[derive(Debug)]
++pub struct ColorManagementState {
++    supported_tfs: Vec<TransferFunction>,
++    supported_primaries: Vec<Primaries>,
++    supported_features: Vec<Feature>,
++    supported_intents: Vec<RenderIntent>,
++    /// Known distinct image descriptions; a description's identity is its index + 1.
++    ///
++    /// Identities must be stable so that the identity sent in `preferred_changed` matches the
++    /// identity a subsequent `get_preferred` delivers via `ready`. The table grows
++    /// monotonically with distinct descriptions, which is bounded in practice (clients create
++    /// the same few descriptions).
++    identities: Vec<ImageDescription>,
++    /// Live `wp_color_management_output_v1` objects per output, for
++    /// [`output_description_changed`](Self::output_description_changed).
++    output_objects: Vec<WpColorManagementOutputV1>,
++}
++
++impl ColorManagementState {
++    /// Creates a new wp-color-management-v1 global.
++    ///
++    /// The supported transfer functions, primaries, features and rendering intents are
++    /// advertised to clients and validated in requests. [`Feature::Parametric`] is always
++    /// advertised (this implementation is parametric-only); [`RenderIntent::Perceptual`]
++    /// is always advertised as required by the protocol. If
++    /// [`Feature::ExtendedTargetVolume`] is requested, [`Feature::SetMasteringDisplayPrimaries`]
++    /// is advertised as well, since the protocol only allows the former alongside the latter.
++    ///
++    /// Without [`Feature::ExtendedTargetVolume`], image descriptions whose target color volume
++    /// extends outside the primary color volume are failed gracefully (`failed` with cause
++    /// `unsupported`), as recommended by the protocol.
++    ///
++    /// The global is only visible to clients for which `filter` returns `true`.
++    pub fn new<D, F>(
++        display: &DisplayHandle,
++        supported_tfs: impl IntoIterator<Item = TransferFunction>,
++        supported_primaries: impl IntoIterator<Item = Primaries>,
++        supported_features: impl IntoIterator<Item = Feature>,
++        supported_intents: impl IntoIterator<Item = RenderIntent>,
++        filter: F,
++    ) -> Self
++    where
++        D: GlobalDispatch<WpColorManagerV1, ColorManagementGlobalData>,
++        D: Dispatch<WpColorManagerV1, ()>,
++        D: ColorManagementHandler,
++        D: 'static,
++        F: Fn(&Client) -> bool + Send + Sync + 'static,
++    {
++        let data = ColorManagementGlobalData {
++            filter: Box::new(filter),
++        };
++        display.create_global::<D, WpColorManagerV1, _>(VERSION, data);
++
++        let mut supported_features: Vec<Feature> = supported_features.into_iter().collect();
++        if !supported_features.contains(&Feature::Parametric) {
++            supported_features.push(Feature::Parametric);
++        }
++        if supported_features.contains(&Feature::ExtendedTargetVolume)
++            && !supported_features.contains(&Feature::SetMasteringDisplayPrimaries)
++        {
++            supported_features.push(Feature::SetMasteringDisplayPrimaries);
++        }
++        let mut supported_intents: Vec<RenderIntent> = supported_intents.into_iter().collect();
++        if !supported_intents.contains(&RenderIntent::Perceptual) {
++            supported_intents.push(RenderIntent::Perceptual);
++        }
++
++        Self {
++            supported_tfs: supported_tfs.into_iter().collect(),
++            supported_primaries: supported_primaries.into_iter().collect(),
++            supported_features,
++            supported_intents,
++            identities: Vec::new(),
++            output_objects: Vec::new(),
++        }
++    }
++
++    /// Returns the stable identity for a description, assigning a new one if it is not known
++    /// yet.
++    fn identity_for(&mut self, desc: ImageDescription) -> u32 {
++        let index = match self.identities.iter().position(|d| *d == desc) {
++            Some(index) => index,
++            None => {
++                self.identities.push(desc);
++                self.identities.len() - 1
++            }
++        };
++        index as u32 + 1
++    }
++
++    /// Notifies the given surface's feedback objects that the compositor's preferred image
++    /// description for it changed.
++    ///
++    /// Deduplicated per surface: notifying the same description again is a no-op, so this is
++    /// safe to call from a periodic refresh. Clients react by calling `get_preferred`, which
++    /// routes through
++    /// [`ColorManagementHandler::preferred_description_for_surface`] — that must already
++    /// return the new description when this is called.
++    pub fn preferred_changed(&mut self, surface: &WlSurface, desc: ImageDescription) {
++        let identity = self.identity_for(desc);
++        compositor::with_states(surface, |states| {
++            let Some(data) = states.data_map.get::<ColorManagementSurfaceData>() else {
++                return;
++            };
++            let mut last_preferred = data.last_preferred.lock().unwrap();
++            if *last_preferred == Some(identity) {
++                return;
++            }
++            *last_preferred = Some(identity);
++
++            let mut feedbacks = data.feedbacks.lock().unwrap();
++            feedbacks.retain(|feedback| feedback.is_alive());
++            for feedback in feedbacks.iter() {
++                if feedback.version() >= 2 {
++                    feedback.preferred_changed2(0, identity);
++                } else {
++                    feedback.preferred_changed(identity);
++                }
++            }
++        });
++    }
++
++    /// Notifies all `wp_color_management_output_v1` objects of the given output that its
++    /// image description changed.
++    ///
++    /// Clients react by calling `get_image_description`, which routes through
++    /// [`ColorManagementHandler::description_for_output`] — that must already return the new
++    /// description when this is called.
++    pub fn output_description_changed(&mut self, output: &Output) {
++        self.output_objects.retain(|obj| obj.is_alive());
++        for obj in &self.output_objects {
++            let same_output = obj
++                .data::<WlOutput>()
++                .and_then(Output::from_resource)
++                .is_some_and(|o| o == *output);
++            if same_output {
++                obj.image_description_changed();
++            }
++        }
++    }
++}
++
++impl<D> GlobalDispatch2<WpColorManagerV1, D> for ColorManagementGlobalData
++where
++    D: Dispatch<WpColorManagerV1, ()>,
++    D: ColorManagementHandler,
++    D: 'static,
++{
++    fn bind(
++        &self,
++        state: &mut D,
++        _handle: &DisplayHandle,
++        _client: &Client,
++        manager: New<WpColorManagerV1>,
++        data_init: &mut DataInit<'_, D>,
++    ) {
++        let manager = data_init.init(manager, ());
++
++        // Enum entries that are deprecated in — or newer than — the bound version must not be
++        // advertised.
++        let version = manager.version();
++        let cm_state = state.color_management_state();
++        for intent in &cm_state.supported_intents {
++            if intent_visible(*intent, version) {
++                manager.supported_intent(*intent);
++            }
++        }
++        for feature in &cm_state.supported_features {
++            if feature_visible(*feature, version) {
++                manager.supported_feature(*feature);
++            }
++        }
++        for tf in &cm_state.supported_tfs {
++            if tf_visible(*tf, version) {
++                manager.supported_tf_named(*tf);
++            }
++        }
++        for primaries in &cm_state.supported_primaries {
++            manager.supported_primaries_named(*primaries);
++        }
++        manager.done();
++    }
++
++    fn can_view(&self, client: &Client) -> bool {
++        (self.filter)(client)
++    }
++}
++
++impl<D> Dispatch2<WpColorManagerV1, D> for ()
++where
++    D: Dispatch<WpColorManagementOutputV1, WlOutput>,
++    D: Dispatch<WpColorManagementSurfaceV1, Weak<WlSurface>>,
++    D: Dispatch<WpColorManagementSurfaceFeedbackV1, Weak<WlSurface>>,
++    D: Dispatch<WpImageDescriptionCreatorParamsV1, Mutex<ImageDescriptionBuilder>>,
++    D: Dispatch<WpImageDescriptionV1, ImageDescriptionData>,
++    D: ColorManagementHandler,
++    D: 'static,
++{
++    fn request(
++        &self,
++        state: &mut D,
++        _client: &Client,
++        resource: &WpColorManagerV1,
++        request: <WpColorManagerV1 as Resource>::Request,
++        _dhandle: &DisplayHandle,
++        data_init: &mut DataInit<'_, D>,
++    ) {
++        use wp_color_manager_v1::Request;
++        match request {
++            Request::GetOutput { id, output } => {
++                let obj = data_init.init(id, output);
++                state.color_management_state().output_objects.push(obj);
++            }
++            Request::GetSurface { id, surface } => {
++                let already_attached = compositor::with_states(&surface, |states| {
++                    states
++                        .data_map
++                        .insert_if_missing(ColorManagementSurfaceData::default);
++                    let data = states.data_map.get::<ColorManagementSurfaceData>().unwrap();
++                    let mut attached = data.attached.lock().unwrap();
++                    std::mem::replace(&mut *attached, true)
++                });
++                if already_attached {
++                    resource.post_error(
++                        wp_color_manager_v1::Error::SurfaceExists,
++                        "surface already has a wp_color_management_surface_v1",
++                    );
++                    return;
++                }
++                data_init.init(id, surface.downgrade());
++            }
++            Request::GetSurfaceFeedback { id, surface } => {
++                let feedback = data_init.init(id, surface.downgrade());
++                // Track the feedback object so `preferred_changed` can reach it.
++                compositor::with_states(&surface, |states| {
++                    states
++                        .data_map
++                        .insert_if_missing(ColorManagementSurfaceData::default);
++                    let data = states.data_map.get::<ColorManagementSurfaceData>().unwrap();
++                    data.feedbacks.lock().unwrap().push(feedback);
++                });
++            }
++            Request::CreateParametricCreator { obj } => {
++                data_init.init(obj, Mutex::new(ImageDescriptionBuilder::default()));
++            }
++            Request::CreateIccCreator { .. } => {
++                resource.post_error(
++                    wp_color_manager_v1::Error::UnsupportedFeature,
++                    "ICC image descriptions are not supported",
++                );
++            }
++            Request::CreateWindowsScrgb { image_description } => {
++                if !state
++                    .color_management_state()
++                    .supported_features
++                    .contains(&Feature::WindowsScrgb)
++                {
++                    resource.post_error(
++                        wp_color_manager_v1::Error::UnsupportedFeature,
++                        "Windows scRGB image descriptions are not supported",
++                    );
++                    return;
++                }
++                make_ready_description(
++                    state,
++                    image_description,
++                    ImageDescription::WINDOWS_SCRGB,
++                    data_init,
++                );
++            }
++            Request::CreateWindowsBt2100 { image_description } => {
++                if !state
++                    .color_management_state()
++                    .supported_features
++                    .contains(&Feature::WindowsBt2100)
++                {
++                    resource.post_error(
++                        wp_color_manager_v1::Error::UnsupportedFeature,
++                        "Windows BT.2100 image descriptions are not supported",
++                    );
++                    return;
++                }
++                make_ready_description(
++                    state,
++                    image_description,
++                    ImageDescription::WINDOWS_BT2100,
++                    data_init,
++                );
++            }
++            Request::GetImageDescription {
++                image_description, ..
++            } => {
++                // This implementation never creates wp_image_description_reference_v1
++                // objects, so any reference necessarily comes from a protocol it doesn't
++                // know about.
++                make_failed_description(
++                    image_description,
++                    "image description references are not supported",
++                    data_init,
++                );
++            }
++            Request::Destroy => {}
++            _ => {}
++        }
++    }
++}
++
++impl<D> Dispatch2<WpColorManagementOutputV1, D> for WlOutput
++where
++    D: Dispatch<WpImageDescriptionV1, ImageDescriptionData>,
++    D: ColorManagementHandler,
++    D: 'static,
++{
++    fn request(
++        &self,
++        state: &mut D,
++        _client: &Client,
++        _resource: &WpColorManagementOutputV1,
++        request: <WpColorManagementOutputV1 as Resource>::Request,
++        _dhandle: &DisplayHandle,
++        data_init: &mut DataInit<'_, D>,
++    ) {
++        use wp_color_management_output_v1::Request;
++        match request {
++            Request::GetImageDescription { image_description } => {
++                let desc = Output::from_resource(self)
++                    .map(|output| state.description_for_output(&output))
++                    .unwrap_or(ImageDescription::SRGB);
++                make_ready_description(state, image_description, desc, data_init);
++            }
++            Request::Destroy => {}
++            _ => {}
++        }
++    }
++}
++
++impl<D> Dispatch2<WpColorManagementSurfaceV1, D> for Weak<WlSurface>
++where
++    D: ColorManagementHandler,
++    D: 'static,
++{
++    fn request(
++        &self,
++        state: &mut D,
++        _client: &Client,
++        resource: &WpColorManagementSurfaceV1,
++        request: <WpColorManagementSurfaceV1 as Resource>::Request,
++        _dhandle: &DisplayHandle,
++        _data_init: &mut DataInit<'_, D>,
++    ) {
++        use wp_color_management_surface_v1::Request;
++        match request {
++            Request::SetImageDescription {
++                image_description,
++                render_intent,
++            } => {
++                let Ok(surface) = self.upgrade() else {
++                    resource.post_error(
++                        wp_color_management_surface_v1::Error::Inert,
++                        "the underlying wl_surface was destroyed",
++                    );
++                    return;
++                };
++
++                let render_intent = match render_intent.into_result() {
++                    Ok(intent) if state.color_management_state().supported_intents.contains(&intent) => {
++                        intent
++                    }
++                    _ => {
++                        resource.post_error(
++                            wp_color_management_surface_v1::Error::RenderIntent,
++                            "unsupported rendering intent",
++                        );
++                        return;
++                    }
++                };
++
++                let Some(desc) = image_description
++                    .data::<ImageDescriptionData>()
++                    .and_then(|d| d.desc)
++                else {
++                    resource.post_error(
++                        wp_color_management_surface_v1::Error::ImageDescription,
++                        "image description is not ready",
++                    );
++                    return;
++                };
++
++                if set_pending_description(&surface, Some(desc), render_intent) {
++                    if desc.is_hdr() {
++                        debug!(surface = ?surface.id(), ?desc, "client attached an HDR image description");
++                    } else {
++                        trace!(surface = ?surface.id(), ?desc, "client attached an image description");
++                    }
++                    state.image_description_changed(&surface);
++                }
++            }
++            Request::UnsetImageDescription => {
++                let Ok(surface) = self.upgrade() else {
++                    resource.post_error(
++                        wp_color_management_surface_v1::Error::Inert,
++                        "the underlying wl_surface was destroyed",
++                    );
++                    return;
++                };
++                if set_pending_description(&surface, None, RenderIntent::Perceptual) {
++                    state.image_description_changed(&surface);
++                }
++            }
++            Request::Destroy => {}
++            _ => {}
++        }
++    }
++
++    fn destroyed(
++        &self,
++        state: &mut D,
++        _client: wayland_server::backend::ClientId,
++        _resource: &WpColorManagementSurfaceV1,
++    ) {
++        // Destroying the object does the same as unset_image_description, and allows
++        // attaching a new wp_color_management_surface_v1 to the surface.
++        if let Ok(surface) = self.upgrade() {
++            let changed = compositor::with_states(&surface, |states| {
++                if let Some(data) = states.data_map.get::<ColorManagementSurfaceData>() {
++                    *data.attached.lock().unwrap() = false;
++                }
++                let mut guard = states.cached_state.get::<ColorManagementSurfaceCachedState>();
++                let pending = guard.pending();
++                let changed = pending.description.is_some();
++                *pending = ColorManagementSurfaceCachedState::default();
++                changed
++            });
++            if changed {
++                state.image_description_changed(&surface);
++            }
++        }
++    }
++}
++
++/// Stores a new pending image description on the surface. Returns whether the pending value
++/// actually changed — clients (e.g. mpv) re-attach the same description every frame, and
++/// callers only want to react/log on real changes.
++fn set_pending_description(
++    surface: &WlSurface,
++    description: Option<ImageDescription>,
++    render_intent: RenderIntent,
++) -> bool {
++    compositor::with_states(surface, |states| {
++        let mut guard = states.cached_state.get::<ColorManagementSurfaceCachedState>();
++        let pending = guard.pending();
++        let new = ColorManagementSurfaceCachedState {
++            description,
++            render_intent,
++        };
++        if *pending == new {
++            false
++        } else {
++            *pending = new;
++            true
++        }
++    })
++}
++
++impl<D> Dispatch2<WpColorManagementSurfaceFeedbackV1, D> for Weak<WlSurface>
++where
++    D: Dispatch<WpImageDescriptionV1, ImageDescriptionData>,
++    D: ColorManagementHandler,
++    D: 'static,
++{
++    fn request(
++        &self,
++        state: &mut D,
++        _client: &Client,
++        resource: &WpColorManagementSurfaceFeedbackV1,
++        request: <WpColorManagementSurfaceFeedbackV1 as Resource>::Request,
++        _dhandle: &DisplayHandle,
++        data_init: &mut DataInit<'_, D>,
++    ) {
++        use wp_color_management_surface_feedback_v1::Request;
++        match request {
++            Request::GetPreferred { image_description }
++            | Request::GetPreferredParametric { image_description } => {
++                let Ok(surface) = self.upgrade() else {
++                    resource.post_error(
++                        wp_color_management_surface_feedback_v1::Error::Inert,
++                        "the underlying wl_surface was destroyed",
++                    );
++                    return;
++                };
++                let desc = state.preferred_description_for_surface(&surface);
++                make_ready_description(state, image_description, desc, data_init);
++            }
++            Request::Destroy => {}
++            _ => {}
++        }
++    }
++
++    fn destroyed(
++        &self,
++        _state: &mut D,
++        _client: wayland_server::backend::ClientId,
++        resource: &WpColorManagementSurfaceFeedbackV1,
++    ) {
++        if let Ok(surface) = self.upgrade() {
++            compositor::with_states(&surface, |states| {
++                if let Some(data) = states.data_map.get::<ColorManagementSurfaceData>() {
++                    data.feedbacks.lock().unwrap().retain(|f| f != resource);
++                }
++            });
++        }
++    }
++}
++
++impl<D> Dispatch2<WpImageDescriptionCreatorParamsV1, D> for Mutex<ImageDescriptionBuilder>
++where
++    D: Dispatch<WpImageDescriptionV1, ImageDescriptionData>,
++    D: ColorManagementHandler,
++    D: 'static,
++{
++    fn request(
++        &self,
++        state: &mut D,
++        _client: &Client,
++        resource: &WpImageDescriptionCreatorParamsV1,
++        request: <WpImageDescriptionCreatorParamsV1 as Resource>::Request,
++        _dhandle: &DisplayHandle,
++        data_init: &mut DataInit<'_, D>,
++    ) {
++        use wp_image_description_creator_params_v1::{Error, Request};
++        match request {
++            Request::SetTfNamed { tf } => {
++                let mut params = self.lock().unwrap();
++                if params.transfer.is_some() {
++                    resource.post_error(Error::AlreadySet, "transfer function already set");
++                    return;
++                }
++                match tf
++                    .into_result()
++                    .ok()
++                    .filter(|tf| state.color_management_state().supported_tfs.contains(tf))
++                    // Only names advertised to this client are allowed; deprecated/newer
++                    // entries were filtered out at bind time.
++                    .filter(|tf| tf_visible(*tf, resource.version()))
++                {
++                    Some(tf) => params.transfer = Some(tf),
++                    None => resource.post_error(Error::InvalidTf, "unsupported transfer function"),
++                }
++            }
++            Request::SetPrimariesNamed { primaries } => {
++                let mut params = self.lock().unwrap();
++                if params.primaries.named.is_some() || params.primaries.values.is_some() {
++                    resource.post_error(Error::AlreadySet, "primaries already set");
++                    return;
++                }
++                match primaries
++                    .into_result()
++                    .ok()
++                    .filter(|p| state.color_management_state().supported_primaries.contains(p))
++                {
++                    Some(p) => params.primaries.named = Some(p),
++                    None => resource.post_error(Error::InvalidPrimariesNamed, "unsupported primaries"),
++                }
++            }
++            Request::SetMasteringLuminance { min_lum, max_lum } => {
++                if !state
++                    .color_management_state()
++                    .supported_features
++                    .contains(&Feature::SetMasteringDisplayPrimaries)
++                {
++                    resource.post_error(
++                        Error::UnsupportedFeature,
++                        "set_mastering_luminance is not supported",
++                    );
++                    return;
++                }
++                // min_lum is in 0.0001 cd/m² units, max_lum in cd/m².
++                if u64::from(max_lum) * 10000 <= u64::from(min_lum) {
++                    resource.post_error(Error::InvalidLuminance, "max L must be greater than min L");
++                    return;
++                }
++                self.lock().unwrap().mastering_luminance = Some((min_lum, max_lum));
++            }
++            Request::SetMaxCll { max_cll } => {
++                self.lock().unwrap().max_cll = Some(max_cll);
++            }
++            Request::SetMaxFall { max_fall } => {
++                self.lock().unwrap().max_fall = Some(max_fall);
++            }
++            Request::SetLuminances {
++                min_lum,
++                max_lum,
++                reference_lum,
++            } => {
++                if !state
++                    .color_management_state()
++                    .supported_features
++                    .contains(&Feature::SetLuminances)
++                {
++                    resource.post_error(Error::UnsupportedFeature, "set_luminances is not supported");
++                    return;
++                }
++                let mut params = self.lock().unwrap();
++                if params.luminances.is_some() {
++                    resource.post_error(Error::AlreadySet, "luminances already set");
++                    return;
++                }
++                // min_lum is in 0.0001 cd/m² units, max_lum and reference_lum in cd/m².
++                if u64::from(max_lum) * 10000 <= u64::from(min_lum)
++                    || u64::from(reference_lum) * 10000 <= u64::from(min_lum)
++                {
++                    resource.post_error(
++                        Error::InvalidLuminance,
++                        "max_lum and reference_lum must be greater than min_lum",
++                    );
++                    return;
++                }
++                params.luminances = Some((min_lum, max_lum, reference_lum));
++            }
++            Request::SetMasteringDisplayPrimaries {
++                r_x,
++                r_y,
++                g_x,
++                g_y,
++                b_x,
++                b_y,
++                w_x,
++                w_y,
++            } => {
++                if !state
++                    .color_management_state()
++                    .supported_features
++                    .contains(&Feature::SetMasteringDisplayPrimaries)
++                {
++                    resource.post_error(
++                        Error::UnsupportedFeature,
++                        "set_mastering_display_primaries is not supported",
++                    );
++                    return;
++                }
++                let mut params = self.lock().unwrap();
++                if params.mastering_primaries.is_some() {
++                    resource.post_error(Error::AlreadySet, "mastering display primaries already set");
++                    return;
++                }
++                params.mastering_primaries = Some(Chromaticities {
++                    red: (r_x, r_y),
++                    green: (g_x, g_y),
++                    blue: (b_x, b_y),
++                    white: (w_x, w_y),
++                });
++            }
++            Request::SetTfPower { .. } => {
++                resource.post_error(Error::UnsupportedFeature, "set_tf_power is not supported");
++            }
++            Request::SetPrimaries {
++                r_x,
++                r_y,
++                g_x,
++                g_y,
++                b_x,
++                b_y,
++                w_x,
++                w_y,
++            } => {
++                if !state
++                    .color_management_state()
++                    .supported_features
++                    .contains(&Feature::SetPrimaries)
++                {
++                    resource.post_error(Error::UnsupportedFeature, "set_primaries is not supported");
++                    return;
++                }
++                let mut params = self.lock().unwrap();
++                if params.primaries.values.is_some() || params.primaries.named.is_some() {
++                    resource.post_error(Error::AlreadySet, "primaries already set");
++                    return;
++                }
++                params.primaries.values = Some(Chromaticities {
++                    red: (r_x, r_y),
++                    green: (g_x, g_y),
++                    blue: (b_x, b_y),
++                    white: (w_x, w_y),
++                });
++            }
++            Request::Create { image_description } => {
++                let params = self.lock().unwrap();
++                let Some(transfer) = params.transfer else {
++                    resource.post_error(Error::IncompleteSet, "transfer function is required");
++                    return;
++                };
++                let primaries = params.primaries;
++                // Exactly one of named/raw primaries must be set (the setters enforce mutual
++                // exclusion, so "both" cannot happen).
++                if primaries.named.is_some() == primaries.values.is_some() {
++                    resource.post_error(Error::IncompleteSet, "primaries are required");
++                    return;
++                }
++                if let (Some(max_cll), Some(max_fall)) = (params.max_cll, params.max_fall) {
++                    if max_fall > max_cll {
++                        resource.post_error(
++                            Error::InvalidLuminance,
++                            "max_fall must be less or equal to max_cll",
++                        );
++                        return;
++                    }
++                }
++                let desc = ImageDescription {
++                    transfer,
++                    primaries,
++                    max_cll: params.max_cll,
++                    max_fall: params.max_fall,
++                    mastering_luminance: params.mastering_luminance,
++                    mastering_primaries: params.mastering_primaries,
++                    luminances: params.luminances,
++                    windows_scrgb: false,
++                    windows_bt2100: false,
++                };
++                drop(params);
++
++                // Without extended_target_volume, the target color volume must stay inside the
++                // primary color volume; the protocol recommends detecting violations and
++                // failing the image description gracefully.
++                if !state
++                    .color_management_state()
++                    .supported_features
++                    .contains(&Feature::ExtendedTargetVolume)
++                {
++                    let exceeds_gamut = desc.mastering_primaries.is_some_and(|mastering| {
++                        !Chromaticities::from_option(desc.primaries)
++                            .unwrap()
++                            .gamut_contains(&mastering)
++                    });
++                    // A reference white above the maximum luminance encodes signal levels only
++                    // reachable with an extended target volume (see set_luminances).
++                    let exceeds_luminance = desc
++                        .luminances
++                        .is_some_and(|(_, max_lum, reference_lum)| reference_lum > max_lum);
++                    if exceeds_gamut || exceeds_luminance {
++                        make_failed_description(
++                            image_description,
++                            "target color volume exceeds the primary color volume \
++                             (extended_target_volume is not supported)",
++                            data_init,
++                        );
++                        return;
++                    }
++                }
++
++                make_ready_description(state, image_description, desc, data_init);
++            }
++            _ => {}
++        }
++    }
++}
++
++impl<D> Dispatch2<WpImageDescriptionV1, D> for ImageDescriptionData
++where
++    D: Dispatch<WpImageDescriptionInfoV1, ()>,
++    D: ColorManagementHandler,
++    D: 'static,
++{
++    fn request(
++        &self,
++        state: &mut D,
++        _client: &Client,
++        resource: &WpImageDescriptionV1,
++        request: <WpImageDescriptionV1 as Resource>::Request,
++        _dhandle: &DisplayHandle,
++        data_init: &mut DataInit<'_, D>,
++    ) {
++        use wp_image_description_v1::Request;
++        match request {
++            Request::GetInformation { information } => {
++                let Some(desc) = self.desc else {
++                    resource.post_error(
++                        wp_image_description_v1::Error::NotReady,
++                        "the image description failed and never became ready",
++                    );
++                    return;
++                };
++                // The protocol forbids get_information on descriptions from
++                // create_windows_scrgb and create_windows_bt2100.
++                if desc.windows_scrgb || desc.windows_bt2100 {
++                    resource.post_error(
++                        wp_image_description_v1::Error::NoInformation,
++                        "this image description does not allow get_information",
++                    );
++                    return;
++                }
++                // The actual events (ending in the destructor `done`) are sent deferred —
++                // see the handler doc.
++                let info = data_init.init(information, ());
++                state.schedule_image_description_info(info, desc);
++            }
++            Request::Destroy => {}
++            _ => {}
++        }
++    }
++}
++
++impl<D> Dispatch2<WpImageDescriptionInfoV1, D> for ()
++where
++    D: ColorManagementHandler,
++    D: 'static,
++{
++    fn request(
++        &self,
++        _state: &mut D,
++        _client: &Client,
++        _resource: &WpImageDescriptionInfoV1,
++        _request: <WpImageDescriptionInfoV1 as Resource>::Request,
++        _dhandle: &DisplayHandle,
++        _data_init: &mut DataInit<'_, D>,
++    ) {
++        // wp_image_description_info_v1 has no requests.
++    }
++}
++
++/// Initializes a `wp_image_description_v1` carrying `desc` and immediately marks it ready.
++fn make_ready_description<D>(
++    state: &mut D,
++    image_description: New<WpImageDescriptionV1>,
++    desc: ImageDescription,
++    data_init: &mut DataInit<'_, D>,
++) where
++    D: Dispatch<WpImageDescriptionV1, ImageDescriptionData> + ColorManagementHandler + 'static,
++{
++    let identity = state.color_management_state().identity_for(desc);
++    let image = data_init.init(image_description, ImageDescriptionData { desc: Some(desc) });
++    if image.version() >= 2 {
++        // Identities are never recycled (the table grows monotonically), as ready2 requires.
++        image.ready2(0, identity);
++    } else {
++        image.ready(identity);
++    }
++}
++
++/// Initializes a `wp_image_description_v1` that immediately fails gracefully with the
++/// `unsupported` cause; the object never becomes ready and can only be destroyed.
++fn make_failed_description<D>(
++    image_description: New<WpImageDescriptionV1>,
++    msg: &str,
++    data_init: &mut DataInit<'_, D>,
++) where
++    D: Dispatch<WpImageDescriptionV1, ImageDescriptionData> + 'static,
++{
++    let image = data_init.init(image_description, ImageDescriptionData { desc: None });
++    image.failed(wp_image_description_v1::Cause::Unsupported, msg.into());
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn identities_are_stable_per_description() {
++        let mut state = ColorManagementState {
++            supported_tfs: Vec::new(),
++            supported_primaries: Vec::new(),
++            supported_features: Vec::new(),
++            supported_intents: Vec::new(),
++            identities: Vec::new(),
++            output_objects: Vec::new(),
++        };
++
++        let srgb = ImageDescription::SRGB;
++        let pq = ImageDescription {
++            transfer: TransferFunction::St2084Pq,
++            primaries: PrimariesOption {
++                named: Some(Primaries::Bt2020),
++                values: None,
++            },
++            max_cll: Some(800),
++            max_fall: Some(400),
++            mastering_luminance: None,
++            mastering_primaries: None,
++            luminances: None,
++            windows_scrgb: false,
++            windows_bt2100: false,
++        };
++
++        let a = state.identity_for(srgb);
++        let b = state.identity_for(pq);
++        assert_ne!(a, b);
++        assert_ne!(a, 0, "identity 0 is reserved by the protocol");
++        assert_ne!(b, 0);
++        // The same description always maps to the same identity.
++        assert_eq!(state.identity_for(srgb), a);
++        assert_eq!(state.identity_for(pq), b);
++        // A description differing only in metadata gets its own identity.
++        let pq_brighter = ImageDescription {
++            max_cll: Some(1000),
++            ..pq
++        };
++        let c = state.identity_for(pq_brighter);
++        assert_ne!(c, b);
++        assert_eq!(state.identity_for(pq), b);
++        // Mastering primaries are part of a description's identity.
++        let pq_mastered = ImageDescription {
++            mastering_primaries: Some(Chromaticities::from_named(Primaries::DciP3)),
++            ..pq
++        };
++        let d = state.identity_for(pq_mastered);
++        assert_ne!(d, b);
++        assert_eq!(state.identity_for(pq_mastered), d);
++
++        // Windows scRGB is distinct from a parametric description with identical values, so
++        // its tone-mapping exemption survives identity-based deduplication.
++        let scrgb = ImageDescription::WINDOWS_SCRGB;
++        let parametric_twin = ImageDescription {
++            windows_scrgb: false,
++            ..scrgb
++        };
++        let e = state.identity_for(scrgb);
++        let f = state.identity_for(parametric_twin);
++        assert_ne!(e, f);
++        assert_eq!(state.identity_for(scrgb), e);
++    }
++
++    #[test]
++    fn windows_scrgb_description() {
++        let scrgb = ImageDescription::WINDOWS_SCRGB;
++        assert!(scrgb.windows_scrgb);
++        assert!(scrgb.is_hdr());
++        assert_eq!(scrgb.transfer, TransferFunction::ExtLinear);
++        assert_eq!(scrgb.primaries.named, Some(Primaries::Srgb));
++        // Assumed BT.2020 target volume, exceeding the sRGB primary volume.
++        assert_eq!(
++            scrgb.mastering_primaries,
++            Some(Chromaticities::from_named(Primaries::Bt2020))
++        );
++        // 1.0 = 80 cd/m² with an assumed 203 cd/m² reference white.
++        assert_eq!(scrgb.luminances, Some((0, 80, 203)));
++        // A parametric extended-linear twin is extended-range content too (what Mesa's WSI
++        // creates for EXTENDED_SRGB_LINEAR swapchains), while a plain sRGB one is not.
++        assert!(
++            ImageDescription {
++                windows_scrgb: false,
++                mastering_primaries: None,
++                luminances: None,
++                ..scrgb
++            }
++            .is_hdr()
++        );
++        assert!(!ImageDescription::SRGB.is_hdr());
++    }
++
++    #[test]
++    fn windows_bt2100_description() {
++        let bt2100 = ImageDescription::WINDOWS_BT2100;
++        assert!(bt2100.windows_bt2100);
++        assert!(!bt2100.windows_scrgb);
++        assert!(bt2100.is_hdr());
++        assert_eq!(bt2100.transfer, TransferFunction::St2084Pq);
++        assert_eq!(bt2100.primaries.named, Some(Primaries::Bt2020));
++        // PQ luminances with the assumed 203 cd/m² reference white.
++        assert_eq!(bt2100.luminances_or_default(), (50, 10_000, 203));
++
++        // Distinct from a parametric PQ/BT.2020 twin, so the tone-mapping exemption survives
++        // identity-based deduplication.
++        let mut state = ColorManagementState {
++            supported_tfs: Vec::new(),
++            supported_primaries: Vec::new(),
++            supported_features: Vec::new(),
++            supported_intents: Vec::new(),
++            identities: Vec::new(),
++            output_objects: Vec::new(),
++        };
++        let twin = ImageDescription {
++            windows_bt2100: false,
++            ..bt2100
++        };
++        assert_ne!(state.identity_for(bt2100), state.identity_for(twin));
++    }
++
++    #[test]
++    fn version_visibility() {
++        // Deprecated sRGB TFs are only advertised to v1 clients; compound_power_2_4 only
++        // from v2 on.
++        assert!(tf_visible(TransferFunction::Srgb, 1));
++        assert!(!tf_visible(TransferFunction::Srgb, 2));
++        assert!(!tf_visible(TransferFunction::ExtSrgb, 3));
++        assert!(!tf_visible(TransferFunction::CompoundPower24, 1));
++        assert!(tf_visible(TransferFunction::CompoundPower24, 2));
++        assert!(tf_visible(TransferFunction::St2084Pq, 1));
++        assert!(tf_visible(TransferFunction::St2084Pq, 3));
++
++        // windows_bt2100 requires the v3 create request.
++        assert!(!feature_visible(Feature::WindowsBt2100, 2));
++        assert!(feature_visible(Feature::WindowsBt2100, 3));
++        assert!(feature_visible(Feature::WindowsScrgb, 1));
++        assert!(feature_visible(Feature::ExtendedTargetVolume, 1));
++
++        // absolute_no_adaptation was added in v2.
++        assert!(!intent_visible(RenderIntent::AbsoluteNoAdaptation, 1));
++        assert!(intent_visible(RenderIntent::AbsoluteNoAdaptation, 2));
++        assert!(intent_visible(RenderIntent::Perceptual, 1));
++    }
++
++    #[test]
++    fn luminance_defaults() {
++        // Explicit set_luminances values win.
++        let scrgb = ImageDescription::WINDOWS_SCRGB;
++        assert_eq!(scrgb.luminances_or_default(), (0, 80, 203));
++
++        // Otherwise the transfer function implies the defaults from the protocol spec.
++        let pq = ImageDescription {
++            transfer: TransferFunction::St2084Pq,
++            luminances: None,
++            ..ImageDescription::SRGB
++        };
++        assert_eq!(pq.luminances_or_default(), (50, 10_000, 203));
++        let hlg = ImageDescription {
++            transfer: TransferFunction::Hlg,
++            ..pq
++        };
++        assert_eq!(hlg.luminances_or_default(), (50, 1_000, 203));
++        let bt1886 = ImageDescription {
++            transfer: TransferFunction::Bt1886,
++            ..pq
++        };
++        assert_eq!(bt1886.luminances_or_default(), (100, 100, 100));
++        // sRGB defaults for everything else (min is in 0.0001 cd/m² units).
++        assert_eq!(ImageDescription::SRGB.luminances_or_default(), (2_000, 80, 80));
++    }
++
++    #[test]
++    fn custom_primaries() {
++        let named_srgb = PrimariesOption {
++            named: Some(Primaries::Srgb),
++            values: None,
++        };
++        let raw_srgb = PrimariesOption {
++            named: None,
++            values: Some(Chromaticities::from_named(Primaries::Srgb)),
++        };
++
++        // from_option resolves named primaries through the table and raw values as-is;
++        // an unset (mid-build) option resolves to nothing.
++        assert_eq!(
++            Chromaticities::from_option(named_srgb),
++            Some(Chromaticities::from_named(Primaries::Srgb))
++        );
++        assert_eq!(
++            Chromaticities::from_option(raw_srgb),
++            Some(Chromaticities::from_named(Primaries::Srgb))
++        );
++        assert_eq!(Chromaticities::from_option(PrimariesOption::default()), None);
++
++        // A description built from set_primaries with sRGB's coordinates is a different
++        // record than one built from set_primaries_named(srgb), even though the resolved
++        // chromaticities match: primaries_named must only be sent for the latter.
++        let mut state = ColorManagementState {
++            supported_tfs: Vec::new(),
++            supported_primaries: Vec::new(),
++            supported_features: Vec::new(),
++            supported_intents: Vec::new(),
++            identities: Vec::new(),
++            output_objects: Vec::new(),
++        };
++        let named_desc = ImageDescription::SRGB;
++        let raw_desc = ImageDescription {
++            primaries: raw_srgb,
++            ..named_desc
++        };
++        let a = state.identity_for(named_desc);
++        let b = state.identity_for(raw_desc);
++        assert_ne!(a, b);
++        // The same raw coordinates dedupe to the same identity.
++        assert_eq!(state.identity_for(raw_desc), b);
++
++        // Wide-gamut detection keys off *named* BT.2020 only; raw coordinates that happen
++        // to equal BT.2020 don't flag HDR.
++        let raw_bt2020 = ImageDescription {
++            primaries: PrimariesOption {
++                named: None,
++                values: Some(Chromaticities::from_named(Primaries::Bt2020)),
++            },
++            ..ImageDescription::SRGB
++        };
++        assert!(!raw_bt2020.is_hdr());
++        let named_bt2020 = ImageDescription {
++            primaries: PrimariesOption {
++                named: Some(Primaries::Bt2020),
++                values: None,
++            },
++            ..ImageDescription::SRGB
++        };
++        assert!(named_bt2020.is_hdr());
++
++        // The extended-target-volume containment check resolves custom containers too:
++        // a raw P3 container holds sRGB mastering primaries but not BT.2020 ones (this is
++        // the expression the create handler evaluates).
++        let raw_p3 = PrimariesOption {
++            named: None,
++            values: Some(Chromaticities::from_named(Primaries::DisplayP3)),
++        };
++        let container = Chromaticities::from_option(raw_p3).unwrap();
++        assert!(container.gamut_contains(&Chromaticities::from_named(Primaries::Srgb)));
++        assert!(!container.gamut_contains(&Chromaticities::from_named(Primaries::Bt2020)));
++    }
++
++    #[test]
++    fn gamut_containment() {
++        let srgb = Chromaticities::from_named(Primaries::Srgb);
++        let bt2020 = Chromaticities::from_named(Primaries::Bt2020);
++        let dci_p3 = Chromaticities::from_named(Primaries::DciP3);
++        let xyz = Chromaticities::from_named(Primaries::Cie1931Xyz);
++
++        // A gamut contains itself (all points on the triangle boundary).
++        assert!(srgb.gamut_contains(&srgb));
++        assert!(bt2020.gamut_contains(&bt2020));
++
++        // Smaller gamuts are contained in wider ones, but not vice versa.
++        assert!(bt2020.gamut_contains(&srgb));
++        assert!(!srgb.gamut_contains(&bt2020));
++        assert!(bt2020.gamut_contains(&Chromaticities::from_named(Primaries::AdobeRgb)));
++        // The DCI-P3 red primary lies marginally outside the BT.2020 triangle, so P3 is not
++        // a strict subset of BT.2020 (nor the other way around).
++        assert!(!bt2020.gamut_contains(&dci_p3));
++        assert!(!dci_p3.gamut_contains(&bt2020));
++
++        // CIE 1931 XYZ spans the entire chromaticity diagram.
++        for other in [srgb, bt2020, dci_p3, xyz] {
++            assert!(xyz.gamut_contains(&other));
++        }
++        assert!(!srgb.gamut_contains(&xyz));
++    }
++
++    #[test]
++    fn points_on_edges_are_contained() {
++        let srgb = Chromaticities::from_named(Primaries::Srgb);
++        // The midpoint of the red-green edge lies exactly on the triangle boundary.
++        let midpoint = ((srgb.red.0 + srgb.green.0) / 2, (srgb.red.1 + srgb.green.1) / 2);
++        assert!(point_in_triangle(midpoint, srgb.red, srgb.green, srgb.blue));
++        // Nudged outwards (up, past the red-green edge) it is not contained.
++        assert!(!point_in_triangle(
++            (midpoint.0, midpoint.1 + 100_000),
++            srgb.red,
++            srgb.green,
++            srgb.blue
++        ));
++        // Winding order does not matter.
++        assert!(point_in_triangle(midpoint, srgb.blue, srgb.green, srgb.red));
++    }
++
++    #[test]
++    fn named_chromaticities_sanity() {
++        // Every named gamut contains its own white point.
++        for primaries in [
++            Primaries::Srgb,
++            Primaries::PalM,
++            Primaries::Pal,
++            Primaries::Ntsc,
++            Primaries::GenericFilm,
++            Primaries::Bt2020,
++            Primaries::Cie1931Xyz,
++            Primaries::DciP3,
++            Primaries::DisplayP3,
++            Primaries::AdobeRgb,
++        ] {
++            let c = Chromaticities::from_named(primaries);
++            assert!(
++                point_in_triangle(c.white, c.red, c.green, c.blue),
++                "white point of {primaries:?} outside its own gamut"
++            );
++        }
++
++        // Display P3 shares the DCI-P3 primaries but uses the D65 white point.
++        let dci_p3 = Chromaticities::from_named(Primaries::DciP3);
++        let display_p3 = Chromaticities::from_named(Primaries::DisplayP3);
++        assert_eq!(dci_p3.red, display_p3.red);
++        assert_eq!(dci_p3.green, display_p3.green);
++        assert_eq!(dci_p3.blue, display_p3.blue);
++        assert_eq!(
++            display_p3.white,
++            Chromaticities::from_named(Primaries::Srgb).white
++        );
++    }
++}
+diff --git a/src/wayland/color/mod.rs b/src/wayland/color/mod.rs
+new file mode 100644
+index 000000000..4b79a1fe0
+--- /dev/null
++++ b/src/wayland/color/mod.rs
+@@ -0,0 +1,4 @@
++#![allow(missing_docs)]
++
++pub mod management;
++pub mod representation;
+diff --git a/src/wayland/color/representation/dispatch.rs b/src/wayland/color/representation/dispatch.rs
+new file mode 100644
+index 000000000..26382a06c
+--- /dev/null
++++ b/src/wayland/color/representation/dispatch.rs
+@@ -0,0 +1,208 @@
++use crate::wayland::compositor;
++use crate::wayland::{Dispatch2, GlobalDispatch2};
++
++use super::{
++    ColorRepresentationHandler, ColorRepresentationSurfaceCachedState, ColorRepresentationSurfaceData,
++    wp_color_representation_manager_v1, wp_color_representation_v1,
++};
++use wayland_server::{
++    Client, DataInit, Dispatch, DisplayHandle, New, Resource, Weak, protocol::wl_surface::WlSurface,
++};
++
++impl<D> GlobalDispatch2<wp_color_representation_manager_v1::WpColorRepresentationManagerV1, D> for ()
++where
++    D: Dispatch<wp_color_representation_manager_v1::WpColorRepresentationManagerV1, ()>
++        + ColorRepresentationHandler
++        + 'static,
++{
++    fn bind(
++        &self,
++        state: &mut D,
++        _dh: &DisplayHandle,
++        _client: &Client,
++        resource: New<wp_color_representation_manager_v1::WpColorRepresentationManagerV1>,
++        data_init: &mut DataInit<'_, D>,
++    ) {
++        let state = state.color_representation_state();
++        let instance = data_init.init(resource, ());
++
++        for code_point in &state.coefficients {
++            instance.coefficients(*code_point);
++        }
++        for code_point in &state.chroma_locations {
++            instance.chroma_location(*code_point);
++        }
++
++        state.known_instances.push(instance);
++    }
++}
++
++impl<D> Dispatch2<wp_color_representation_manager_v1::WpColorRepresentationManagerV1, D> for ()
++where
++    D: Dispatch<wp_color_representation_v1::WpColorRepresentationV1, Weak<WlSurface>>
++        + ColorRepresentationHandler
++        + 'static,
++{
++    fn request(
++        &self,
++        _state: &mut D,
++        _client: &Client,
++        resource: &wp_color_representation_manager_v1::WpColorRepresentationManagerV1,
++        request: wp_color_representation_manager_v1::Request,
++        _dhandle: &DisplayHandle,
++        data_init: &mut DataInit<'_, D>,
++    ) {
++        if let wp_color_representation_manager_v1::Request::Create {
++            color_representation,
++            surface,
++        } = request
++        {
++            compositor::with_states(&surface, |states| {
++                let data = states
++                    .data_map
++                    .get_or_insert_threadsafe(ColorRepresentationSurfaceData::new);
++
++                if data.is_resource_attached() {
++                    resource.post_error(
++                        wp_color_representation_manager_v1::Error::AlreadyConstructed,
++                        "Surface already has ColorRepresentation attached",
++                    );
++                    return;
++                }
++
++                // TODO: add pre_commit_hook to verify chroma_location / coefficient are valid for buffer pixel format
++
++                let instance = data_init.init(color_representation, surface.downgrade());
++                *data.instance.lock().unwrap() = Some(instance);
++            });
++        }
++    }
++
++    fn destroyed(
++        &self,
++        state: &mut D,
++        _client: wayland_backend::server::ClientId,
++        resource: &wp_color_representation_manager_v1::WpColorRepresentationManagerV1,
++    ) {
++        let state = state.color_representation_state();
++        state.known_instances.retain(|i| i != resource);
++    }
++}
++
++impl<D> Dispatch2<wp_color_representation_v1::WpColorRepresentationV1, D> for Weak<WlSurface>
++where
++    D: ColorRepresentationHandler + 'static,
++{
++    fn request(
++        &self,
++        state: &mut D,
++        _client: &Client,
++        resource: &wp_color_representation_v1::WpColorRepresentationV1,
++        request: wp_color_representation_v1::Request,
++        _dhandle: &DisplayHandle,
++        _data_init: &mut DataInit<'_, D>,
++    ) {
++        match request {
++            wp_color_representation_v1::Request::SetAlphaMode { alpha_mode } => {
++                let wayland_server::WEnum::Value(alpha_mode) = alpha_mode else {
++                    resource.post_error(
++                        wp_color_representation_v1::Error::InvalidAlphaMode,
++                        "Unknown alpha mode",
++                    );
++                    return;
++                };
++
++                let Ok(surface) = self.upgrade() else {
++                    return;
++                };
++
++                compositor::with_states(&surface, |states| {
++                    let mut guard = states
++                        .cached_state
++                        .get::<Option<ColorRepresentationSurfaceCachedState>>();
++                    let representation = guard.pending();
++                    if representation.is_none() {
++                        *representation = Some(ColorRepresentationSurfaceCachedState::default());
++                    }
++
++                    representation.as_mut().unwrap().alpha_mode = Some(alpha_mode);
++                });
++            }
++            wp_color_representation_v1::Request::SetChromaLocation { code_point } => {
++                let state = state.color_representation_state();
++                if !state.chroma_locations.contains(&code_point) {
++                    resource.post_error(
++                        wp_color_representation_v1::Error::UnsupportedChromaLocation,
++                        "client send chroma location not advertised",
++                    );
++                    return;
++                }
++
++                let Ok(surface) = self.upgrade() else {
++                    return;
++                };
++
++                compositor::with_states(&surface, |states| {
++                    let mut guard = states
++                        .cached_state
++                        .get::<Option<ColorRepresentationSurfaceCachedState>>();
++                    let representation = guard.pending();
++                    if representation.is_none() {
++                        *representation = Some(ColorRepresentationSurfaceCachedState::default());
++                    }
++
++                    representation.as_mut().unwrap().chroma_location = Some(code_point);
++                });
++            }
++            wp_color_representation_v1::Request::SetCoefficients { code_point } => {
++                let state = state.color_representation_state();
++                if !state.coefficients.contains(&code_point) {
++                    resource.post_error(
++                        wp_color_representation_v1::Error::UnsupportedCoefficients,
++                        "client send coefficient not advertised",
++                    );
++                    return;
++                }
++
++                let Ok(surface) = self.upgrade() else {
++                    return;
++                };
++
++                compositor::with_states(&surface, |states| {
++                    let mut guard = states
++                        .cached_state
++                        .get::<Option<ColorRepresentationSurfaceCachedState>>();
++                    let representation = guard.pending();
++                    if representation.is_none() {
++                        *representation = Some(ColorRepresentationSurfaceCachedState::default());
++                    }
++
++                    representation.as_mut().unwrap().coefficient = Some(code_point);
++                });
++            }
++            _ => {}
++        }
++    }
++
++    fn destroyed(
++        &self,
++        _state: &mut D,
++        _client: wayland_backend::server::ClientId,
++        _resource: &wp_color_representation_v1::WpColorRepresentationV1,
++    ) {
++        let Ok(surface) = self.upgrade() else {
++            return;
++        };
++
++        compositor::with_states(&surface, |states| {
++            if let Some(data) = states.data_map.get::<ColorRepresentationSurfaceData>() {
++                data.instance.lock().unwrap().take();
++            }
++
++            *states
++                .cached_state
++                .get::<Option<ColorRepresentationSurfaceCachedState>>()
++                .pending() = None;
++        });
++    }
++}
+diff --git a/src/wayland/color/representation/mod.rs b/src/wayland/color/representation/mod.rs
+new file mode 100644
+index 000000000..fad1be324
+--- /dev/null
++++ b/src/wayland/color/representation/mod.rs
+@@ -0,0 +1,113 @@
++mod protocol;
++use wayland_server::{Dispatch, DisplayHandle, GlobalDispatch, Weak, protocol::wl_surface::WlSurface};
++
++use crate::wayland::compositor::{self, Cacheable};
++
++pub use self::protocol::*;
++use self::wp_color_representation_v1::AlphaMode;
++mod dispatch;
++
++use std::sync::Mutex;
++
++#[derive(Debug)]
++pub struct ColorRepresentationState {
++    coefficients: Vec<u32>,
++    chroma_locations: Vec<u32>,
++    known_instances: Vec<wp_color_representation_manager_v1::WpColorRepresentationManagerV1>,
++}
++
++pub trait ColorRepresentationHandler {
++    fn color_representation_state(&mut self) -> &mut ColorRepresentationState;
++}
++
++#[derive(Debug, Clone, Copy, Default)]
++struct ColorRepresentationSurfaceCachedState {
++    coefficient: Option<u32>,
++    chroma_location: Option<u32>,
++    alpha_mode: Option<AlphaMode>,
++}
++
++impl Cacheable for Option<ColorRepresentationSurfaceCachedState> {
++    fn commit(&mut self, _dh: &DisplayHandle) -> Self {
++        *self
++    }
++
++    fn merge_into(self, into: &mut Self, _dh: &DisplayHandle) {
++        match (self, into) {
++            (Some(this), Some(into)) => {
++                into.coefficient = this.coefficient.or_else(|| into.coefficient.take());
++                into.chroma_location = this.chroma_location.or_else(|| into.chroma_location.take());
++                into.alpha_mode = this.alpha_mode.or_else(|| into.alpha_mode.take());
++            }
++            (this, into) => {
++                *into = this;
++            }
++        }
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++pub struct ColorRepresentation {
++    pub alpha_mode: AlphaMode,
++    pub coefficient: Option<u32>,
++    pub chroma_location: Option<u32>,
++}
++
++pub fn get_color_representation(surface: &WlSurface) -> ColorRepresentation {
++    compositor::with_states(surface, |states| {
++        states
++            .cached_state
++            .get::<Option<ColorRepresentationSurfaceCachedState>>()
++            .current()
++            .as_ref()
++            .map(|state| ColorRepresentation {
++                coefficient: state.coefficient,
++                chroma_location: state.chroma_location,
++                alpha_mode: state.alpha_mode.unwrap_or(AlphaMode::PremultipliedElectrical),
++            })
++            .unwrap_or_else(|| ColorRepresentation {
++                alpha_mode: AlphaMode::PremultipliedElectrical,
++                coefficient: None,
++                chroma_location: None,
++            })
++    })
++}
++
++#[derive(Debug)]
++struct ColorRepresentationSurfaceData {
++    instance: Mutex<Option<wp_color_representation_v1::WpColorRepresentationV1>>,
++}
++
++impl ColorRepresentationSurfaceData {
++    fn new() -> Self {
++        Self {
++            instance: Mutex::new(None),
++        }
++    }
++
++    fn is_resource_attached(&self) -> bool {
++        self.instance.lock().unwrap().is_some()
++    }
++}
++
++impl ColorRepresentationState {
++    pub fn new<D>(
++        dh: &DisplayHandle,
++        coefficients: impl Iterator<Item = u32>,
++        chroma_locations: impl Iterator<Item = u32>,
++    ) -> ColorRepresentationState
++    where
++        D: GlobalDispatch<wp_color_representation_manager_v1::WpColorRepresentationManagerV1, ()>
++            + Dispatch<wp_color_representation_manager_v1::WpColorRepresentationManagerV1, ()>
++            + Dispatch<wp_color_representation_v1::WpColorRepresentationV1, Weak<WlSurface>>
++            + ColorRepresentationHandler
++            + 'static,
++    {
++        dh.create_global::<D, wp_color_representation_manager_v1::WpColorRepresentationManagerV1, ()>(1, ());
++        ColorRepresentationState {
++            coefficients: coefficients.collect(),
++            chroma_locations: chroma_locations.collect(),
++            known_instances: Vec::new(),
++        }
++    }
++}
+diff --git a/src/wayland/color/representation/protocol.rs b/src/wayland/color/representation/protocol.rs
+new file mode 100644
+index 000000000..2e85c62e0
+--- /dev/null
++++ b/src/wayland/color/representation/protocol.rs
+@@ -0,0 +1,20 @@
++// Re-export only the actual code, and then only use this re-export
++// The `generated` module below is just some boilerplate to properly isolate stuff
++// and avoid exposing internal details.
++//
++// You can use all the types from my_protocol as if they went from `wayland_client::protocol`.
++pub use generated::{wp_color_representation_manager_v1, wp_color_representation_v1};
++
++#[allow(non_upper_case_globals, non_snake_case, non_camel_case_types)]
++mod generated {
++    use wayland_server::{self, protocol::*};
++
++    pub mod __interfaces {
++        use wayland_backend;
++        use wayland_server::protocol::__interfaces::*;
++        wayland_scanner::generate_interfaces!("protocols/color-representation-v1.xml");
++    }
++    use self::__interfaces::*;
++
++    wayland_scanner::generate_server_code!("protocols/color-representation-v1.xml");
++}
+diff --git a/src/wayland/mod.rs b/src/wayland/mod.rs
+index c346308b4..6351419ed 100644
+--- a/src/wayland/mod.rs
++++ b/src/wayland/mod.rs
+@@ -50,6 +50,7 @@
+ pub mod alpha_modifier;
+ pub mod background_effect;
+ pub mod buffer;
++pub mod color;
+ pub mod commit_timing;
+ pub mod compositor;
+ pub mod content_type;

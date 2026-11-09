@@ -8,35 +8,40 @@
 let
   cfg = config.dotfiles.compositors;
   mangoPackage = import ../../lib/mango-package.nix { inherit inputs pkgs; };
+  niriUpstreamSource = pkgs.fetchFromGitHub {
+    owner = "niri-wm";
+    repo = "niri";
+    rev = "90d5c1bf7381a81c953cb8b3f26c5ddcaa3f48cb";
+    hash = "sha256-yyY6yKRasttZ8GKTqfyDGdlWtqHPVE19ZMrJ5dmHGnY=";
+  };
+  niriHdrSource = import ../../lib/niri-hdr-source.nix {
+    inherit pkgs;
+    upstream = niriUpstreamSource;
+  };
   niriPackage = pkgs.niri.overrideAttrs (oldAttrs: {
     src =
       if config.dotfiles.desktop.sunshine.mode == "adaptive" then
-        pkgs.fetchFromGitHub {
-          owner = "willybarret";
-          repo = "niri";
-          rev = "7fd585dd44ed67644977dd9561bb6e8b3837f8f7";
-          hash = "sha256-OWF03QF62Q8HJ3fCme3I3GX7dKX9YU+JD7bhTiIzfQ4=";
-        }
+        if cfg.experimentalHdr then niriHdrSource else niriUpstreamSource
       else
         oldAttrs.src;
     cargoDeps =
       if config.dotfiles.desktop.sunshine.mode == "adaptive" then
         pkgs.rustPlatform.fetchCargoVendor {
           src = niriPackage.src;
-          hash = "sha256-Yqvambc4F7PdGkGxrxp5xD6PqAEAWmMgqOYZRY+TIBA=";
+          hash =
+            if cfg.experimentalHdr then
+              "sha256-nQcH1mLDxxiFbQoMAEs24GXBOl+Opp117NJEmqML0yI="
+            else
+              "sha256-rLVTigIUf8rxn25bVdjVyOqPPjBq8KpKINoXQ/gFYxI=";
         }
       else
         oldAttrs.cargoDeps;
     patches =
       (oldAttrs.patches or [ ])
-      ++ lib.optionals (config.dotfiles.desktop.sunshine.mode == "adaptive") [
-        # Chrome exits fullscreen after 1.5s without presentation feedback.
-        # Acknowledge visible virtual-output frames after capture rendering.
-        ../../patches/niri-virtual-presentation-feedback.patch
-        (pkgs.fetchurl {
-          url = "https://github.com/niri-wm/niri/commit/4da66421fe745aed1d6442b844ff20aa3ac7ebe6.patch";
-          hash = "sha256-4kc7imEf6y49Kx6ae1JDLSTpBS7Wj4eXgdC7sORXfKQ=";
-        })
+      ++ lib.optionals (config.dotfiles.desktop.sunshine.mode == "adaptive" && !cfg.experimentalHdr) [
+        # Port the virtual-output fork and all five local behavior fixes onto
+        # current upstream. Keep the original patches below for legacy targets.
+        ../../patches/niri-adaptive-upstream.patch
       ]
       ++ lib.optionals (config.dotfiles.desktop.sunshine.mode != "adaptive") [
         (pkgs.fetchurl {
@@ -44,7 +49,7 @@ let
           hash = "sha256-gkQnj931BC5/ttf81UVYOi0VRQvXzJN3CA8osUA7iXU=";
         })
       ]
-      ++ [
+      ++ lib.optionals (config.dotfiles.desktop.sunshine.mode != "adaptive") [
         ../../patches/niri-window-rule-open-animation.patch
         ../../patches/niri-floating-above-fullscreen.patch
         ../../patches/niri-window-rule-ignore-pointer.patch
@@ -58,6 +63,10 @@ let
         cargo test --offline --release --no-default-features --features dbus,xdp-gnome-screencast,systemd --lib floating_above_fullscreen_visibility_and_input
         cargo test --offline --release --no-default-features --features dbus,xdp-gnome-screencast,systemd --lib ignore_pointer_floating_window_passes_input_to_window_below
         cargo test --offline --release -p niri-config
+      ''
+      + lib.optionalString cfg.experimentalHdr ''
+        cargo test --offline --release --no-default-features --features dbus,xdp-gnome-screencast,systemd --lib tests::hdr_capture:: -- --test-threads=1
+        cargo test --offline --release --no-default-features --features dbus,xdp-gnome-screencast,systemd --lib tests::color_management:: -- --test-threads=2
       '';
   });
   systemctl = lib.getExe' pkgs.systemd "systemctl";
@@ -593,6 +602,8 @@ let
 in
 {
   options.dotfiles.compositors = {
+    experimentalHdr = lib.mkEnableOption "experimental Niri color management and negotiated headless Sunshine HDR capture";
+
     user = lib.mkOption {
       type = lib.types.strMatching "^[a-z_][a-z0-9_-]*$";
       default = "alex";
@@ -605,6 +616,12 @@ in
   };
 
   config = {
+    assertions = [
+      {
+        assertion = !cfg.experimentalHdr || config.dotfiles.desktop.sunshine.mode == "adaptive";
+        message = "Experimental Niri HDR currently requires adaptive Sunshine mode.";
+      }
+    ];
     programs = {
       niri = {
         enable = true;

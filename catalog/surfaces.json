@@ -1587,12 +1587,6 @@
     "anchor": "rev = \"<native value>\";",
     "owner": "desktop-compositors"
   },
-  "modules/nixos/compositors.nix::url = \"https://github.com/niri-wm/niri/commit/<native revision>.patch\";": {
-    "source": "modules/nixos/compositors.nix",
-    "type": "declaration",
-    "anchor": "url = \"https://github.com/niri-wm/niri/commit/<native revision>.patch\";",
-    "owner": "desktop-compositors"
-  },
   "modules/nixos/compositors.nix::url = \"https://github.com/niri-wm/niri/compare/<native comparison>.diff\";": {
     "source": "modules/nixos/compositors.nix",
     "type": "declaration",
@@ -4738,12 +4732,6 @@
     "type": "source",
     "owner": "neovim"
   },
-  "modules/nixos/desktop.nix::postPatch = (oldAttrs.postPatch or \"\") + ''::occurrence-3": {
-    "source": "modules/nixos/desktop.nix",
-    "type": "declaration",
-    "anchor": "postPatch = (oldAttrs.postPatch or \"\") + ''",
-    "owner": "desktop-integration"
-  },
   "modules/home/gaming.nix::name = \"steam-display-scale\";": {
     "source": "modules/home/gaming.nix",
     "owner": "gaming-launchers",
@@ -4839,5 +4827,54 @@
     "source": "patches/niri-window-rule-ignore-pointer.patch",
     "type": "source",
     "owner": "desktop-compositors"
+  },
+  "lib/niri-hdr-source.nix": {
+    "source": "lib/niri-hdr-source.nix",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
+  "lib/niri-hdr-source.nix::name = \"niri-experimental-hdr-source\";": {
+    "source": "lib/niri-hdr-source.nix",
+    "type": "declaration",
+    "anchor": "name = \"niri-experimental-hdr-source\";",
+    "owner": "desktop-compositors"
+  },
+  "lib/niri-hdr-source.nix::name = \"smithay-experimental-hdr-source\";": {
+    "source": "lib/niri-hdr-source.nix",
+    "type": "declaration",
+    "anchor": "name = \"smithay-experimental-hdr-source\";",
+    "owner": "desktop-compositors"
+  },
+  "lib/niri-hdr-source.nix::rev = \"<native value>\";": {
+    "source": "lib/niri-hdr-source.nix",
+    "type": "declaration",
+    "anchor": "rev = \"<native value>\";",
+    "owner": "desktop-compositors"
+  },
+  "patches/niri-adaptive-upstream.patch": {
+    "source": "patches/niri-adaptive-upstream.patch",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
+  "patches/niri-experimental-hdr.patch": {
+    "source": "patches/niri-experimental-hdr.patch",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
+  "patches/smithay-experimental-hdr.patch": {
+    "source": "patches/smithay-experimental-hdr.patch",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
+  "patches/sunshine-niri-hdr-capture.patch": {
+    "source": "patches/sunshine-niri-hdr-capture.patch",
+    "type": "source",
+    "owner": "sunshine"
+  },
+  "modules/nixos/desktop.nix::postPatch =": {
+    "source": "modules/nixos/desktop.nix",
+    "type": "declaration",
+    "anchor": "postPatch =",
+    "owner": "desktop-integration"
   }
 }

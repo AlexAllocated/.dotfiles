@@ -1030,7 +1030,11 @@
       "patches/noctalia-hidden-audio-nodes.patch",
       "patches/noctalia-nixos-nvml.patch",
       "patches/noctalia-wezterm-notifications.patch",
-      "patches/scenefx-xrgb8888-screencopy.patch"
+      "patches/scenefx-xrgb8888-screencopy.patch",
+      "lib/niri-hdr-source.nix",
+      "patches/niri-adaptive-upstream.patch",
+      "patches/niri-experimental-hdr.patch",
+      "patches/smithay-experimental-hdr.patch"
     ],
     "owns": [
       "modules/home/compositors.nix",
@@ -1047,7 +1051,11 @@
       "patches/noctalia-hidden-audio-nodes.patch",
       "patches/noctalia-nixos-nvml.patch",
       "patches/noctalia-wezterm-notifications.patch",
-      "patches/scenefx-xrgb8888-screencopy.patch"
+      "patches/scenefx-xrgb8888-screencopy.patch",
+      "lib/niri-hdr-source.nix",
+      "patches/niri-adaptive-upstream.patch",
+      "patches/niri-experimental-hdr.patch",
+      "patches/smithay-experimental-hdr.patch"
     ],
     "commands": [
       "desktop-switch",
@@ -1361,12 +1369,16 @@
     "sources": [
       "scripts/nixos/sunshine-display-policy.py",
       "patches/sunshine-linux-kms-connector-and-stream-hook.patch",
-      "tests/sunshine-patch.py"
+      "tests/sunshine-patch.py",
+      "patches/sunshine-niri-hdr-capture.patch",
+      "tests/sunshine-hdr.py"
     ],
     "owns": [
       "scripts/nixos/sunshine-display-policy.py",
       "patches/sunshine-linux-kms-connector-and-stream-hook.patch",
-      "tests/sunshine-patch.py"
+      "tests/sunshine-patch.py",
+      "patches/sunshine-niri-hdr-capture.patch",
+      "tests/sunshine-hdr.py"
     ],
     "commands": [
       "sunshine",

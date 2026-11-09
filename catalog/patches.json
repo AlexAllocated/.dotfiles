@@ -282,7 +282,8 @@
     "source": "patches/niri-floating-above-fullscreen.patch",
     "source_paths": [
       "patches/niri-floating-above-fullscreen.patch",
-      "modules/nixos/compositors.nix"
+      "modules/nixos/compositors.nix",
+      "patches/niri-adaptive-upstream.patch"
     ],
     "reason": "Allow opted-in floating windows above fullscreen clients while preserving input and visibility semantics.",
     "upstream": {
@@ -299,7 +300,7 @@
     "review_state": "unknown",
     "enabled": "referenced by native configuration; conditional host selection is not runtime proof",
     "last_reviewed": null,
-    "evidence": "Source declaration indexed. No claim that upstream contains the fix or that removal passed validation.",
+    "evidence": "Adaptive builds carry this behavior in niri-adaptive-upstream.patch; original patch remains for reference or legacy targets. No removal is claimed.",
     "review_surfaces": []
   },
   {
@@ -309,7 +310,8 @@
     "source": "patches/niri-virtual-presentation-feedback.patch",
     "source_paths": [
       "patches/niri-virtual-presentation-feedback.patch",
-      "modules/nixos/compositors.nix"
+      "modules/nixos/compositors.nix",
+      "patches/niri-adaptive-upstream.patch"
     ],
     "reason": "Acknowledge completed visible virtual-output capture frames so Chromium retains fullscreen on streamed outputs.",
     "upstream": {
@@ -326,7 +328,7 @@
     "review_state": "unknown",
     "enabled": "referenced by native configuration; conditional host selection is not runtime proof",
     "last_reviewed": null,
-    "evidence": "Source declaration indexed. No claim that upstream contains the fix or that removal passed validation.",
+    "evidence": "Adaptive builds carry this behavior in niri-adaptive-upstream.patch; original patch remains for reference or legacy targets. No removal is claimed.",
     "review_surfaces": []
   },
   {
@@ -337,7 +339,8 @@
     "source_paths": [
       "patches/niri-window-rule-ignore-pointer.patch",
       "modules/nixos/compositors.nix",
-      "wayland/niri.kdl"
+      "wayland/niri.kdl",
+      "patches/niri-adaptive-upstream.patch"
     ],
     "reason": "Add an opt-in ignore-pointer window rule that bypasses both surface and activation hit testing for the mapped Wine tray helper. This prevents its invisible rectangle from stealing focus or blocking confined game pointer motion while retaining tray rendering and ordinary floating-window input.",
     "upstream": {
@@ -354,7 +357,7 @@
     "review_state": "required",
     "enabled": "Referenced by native configuration; enabled only for wine-sni-bridge by its window rule.",
     "last_reviewed": "2026-11-06",
-    "evidence": "Live inspection confirmed an empty X11 input region but a mapped Niri toplevel; source inspection found the tile activation fallback. Moving that helper to another workspace removed both the mouse obstacle and audio cutoff. Patched-compositor runtime acceptance remains separate.",
+    "evidence": "Adaptive builds carry this behavior in niri-adaptive-upstream.patch; original patch remains for reference or legacy targets. No removal is claimed.",
     "review_surfaces": []
   },
   {
@@ -364,7 +367,8 @@
     "source": "patches/niri-window-rule-open-animation.patch",
     "source_paths": [
       "patches/niri-window-rule-open-animation.patch",
-      "modules/nixos/compositors.nix"
+      "modules/nixos/compositors.nix",
+      "patches/niri-adaptive-upstream.patch"
     ],
     "reason": "Allow window rules to disable opening animation for selected applications.",
     "upstream": {
@@ -381,7 +385,7 @@
     "review_state": "unknown",
     "enabled": "referenced by native configuration; conditional host selection is not runtime proof",
     "last_reviewed": null,
-    "evidence": "Source declaration indexed. No claim that upstream contains the fix or that removal passed validation.",
+    "evidence": "Adaptive builds carry this behavior in niri-adaptive-upstream.patch; original patch remains for reference or legacy targets. No removal is claimed.",
     "review_surfaces": []
   },
   {
@@ -552,7 +556,7 @@
     "review_surfaces": [
       "modules/nixos/desktop.nix::(pkgs.sunshine.override {",
       "modules/nixos/desktop.nix::}).overrideAttrs",
-      "modules/nixos/desktop.nix::postPatch = (oldAttrs.postPatch or \"\") + ''::occurrence-2"
+      "modules/nixos/desktop.nix::postPatch ="
     ]
   },
   {
@@ -781,11 +785,12 @@
     "kind": "fork",
     "source": "modules/nixos/compositors.nix",
     "source_paths": [
-      "modules/nixos/compositors.nix"
+      "modules/nixos/compositors.nix",
+      "patches/niri-adaptive-upstream.patch"
     ],
-    "reason": "Use the selected Niri fork for adaptive streaming virtual-output support.",
+    "reason": "Carry the virtual-output fork and five retained behavior fixes as a reviewed patch on pinned current upstream Niri.",
     "upstream": {
-      "url": "https://github.com/willybarret/niri",
+      "url": "https://github.com/niri-wm/niri",
       "tracking": "manual",
       "issue": null
     },
@@ -798,22 +803,23 @@
     "review_state": "unknown",
     "enabled": "declared; selected target and runtime not yet verified",
     "last_reviewed": null,
-    "evidence": "Source declaration indexed. No claim that upstream contains the fix or that removal passed validation.",
+    "evidence": "Ported virtual outputs, presentation feedback, renderer maintenance, floating/input rules and open-animation control onto current upstream. Runtime acceptance is deferred while the user is streaming.",
     "review_surfaces": [
       "modules/nixos/compositors.nix::niriPackage = pkgs.niri.overrideAttrs (oldAttrs: {",
       "modules/nixos/compositors.nix::rev = \"<native value>\";"
     ],
-    "anchor": "owner = \"willybarret\""
+    "anchor": "niriUpstreamSource = pkgs.fetchFromGitHub {"
   },
   {
     "id": "niri-fetched-virtual-output-fix",
     "owner": "desktop-compositors",
-    "kind": "fetched",
-    "source": "modules/nixos/compositors.nix",
+    "kind": "local",
+    "source": "patches/niri-adaptive-upstream.patch",
     "source_paths": [
-      "modules/nixos/compositors.nix"
+      "modules/nixos/compositors.nix",
+      "patches/niri-adaptive-upstream.patch"
     ],
-    "reason": "Carry the referenced Niri commit on the adaptive-streaming fork; its exact upstream inclusion still needs source review.",
+    "reason": "Retain renderer cache maintenance from the referenced commit inside the adaptive aggregate patch; the fix has not been retired.",
     "upstream": {
       "url": "https://github.com/niri-wm/niri/commit/4da66421fe745aed1d6442b844ff20aa3ac7ebe6",
       "tracking": "commit",
@@ -828,9 +834,9 @@
     "review_state": "unknown",
     "enabled": "declared; selected target and runtime not yet verified",
     "last_reviewed": null,
-    "evidence": "Source declaration indexed. No claim that upstream contains the fix or that removal passed validation.",
+    "evidence": "Implementation and renderer cleanup regression tests remain in the aggregate patch after the upstream rebase; live retirement evidence is absent.",
     "review_surfaces": [],
-    "anchor": "4da66421fe745aed1d6442b844ff20aa3ac7ebe6.patch"
+    "anchor": "src/tests/renderer_cleanup.rs"
   },
   {
     "id": "niri-fetched-upstream-range",
@@ -1503,7 +1509,7 @@
     "evidence": "Source declaration indexed. No claim that upstream contains the fix or that removal passed validation.",
     "review_surfaces": [
       "modules/nixos/desktop.nix::ipadEdidFirmware = pkgs.edid-generator.overrideAttrs (oldAttrs: {",
-      "modules/nixos/desktop.nix::postPatch = (oldAttrs.postPatch or \"\") + ''::occurrence-3",
+      "modules/nixos/desktop.nix::postPatch = (oldAttrs.postPatch or \"\") + ''::occurrence-2",
       "modules/nixos/desktop.nix::substituteInPlace edid.S \\"
     ],
     "anchor": "ipadEdidFirmware"
@@ -2005,5 +2011,85 @@
     "review_surfaces": [
       "modules/nixos/desktop.nix::(toolPkgs.blender.override { cudaSupport = true; })"
     ]
+  },
+  {
+    "id": "niri-experimental-hdr",
+    "owner": "desktop-compositors",
+    "kind": "local",
+    "source": "patches/niri-experimental-hdr.patch",
+    "source_paths": [
+      "patches/niri-experimental-hdr.patch"
+    ],
+    "reason": "Port experimental client color management, PQ composition, physical HDR metadata, SDR capture tone mapping and explicit HDR screencopy negotiation to current upstream.",
+    "upstream": {
+      "url": "https://github.com/losnoco/niri/tree/color-management-features",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "Equivalent maintained upstream implementation.",
+      "regression": "Build with the replacement, verify software color/protocol tests, then test HDR and SDR Moonlight, client resizing, LG-off streaming and physical HDR output.",
+      "requires_live": true
+    },
+    "classification": "unreviewed",
+    "review_state": "unknown",
+    "enabled": "Optional experimentalHdr feature selected for the pending Tracer generation; running generation remains unchanged.",
+    "last_reviewed": null,
+    "evidence": "Development candidate; not activated or validated against the active NVIDIA/Moonlight session.",
+    "review_surfaces": []
+  },
+  {
+    "id": "smithay-experimental-hdr",
+    "owner": "desktop-compositors",
+    "kind": "local",
+    "source": "patches/smithay-experimental-hdr.patch",
+    "source_paths": [
+      "patches/smithay-experimental-hdr.patch"
+    ],
+    "reason": "Supply the color-management protocol, renderer hooks and atomic connector color state needed by the experimental Niri HDR implementation.",
+    "upstream": {
+      "url": "https://github.com/losnoco/smithay/tree/color-management-features",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "Equivalent maintained upstream implementation.",
+      "regression": "Build with the replacement, verify software color/protocol tests, then test HDR and SDR Moonlight, client resizing, LG-off streaming and physical HDR output.",
+      "requires_live": true
+    },
+    "classification": "unreviewed",
+    "review_state": "unknown",
+    "enabled": "Optional experimentalHdr feature selected for the pending Tracer generation; running generation remains unchanged.",
+    "last_reviewed": null,
+    "evidence": "Development candidate; not activated or validated against the active NVIDIA/Moonlight session.",
+    "review_surfaces": [
+      "lib/niri-hdr-source.nix::rev = \"<native value>\";"
+    ]
+  },
+  {
+    "id": "sunshine-niri-hdr-capture",
+    "owner": "sunshine",
+    "kind": "local",
+    "source": "patches/sunshine-niri-hdr-capture.patch",
+    "source_paths": [
+      "patches/sunshine-niri-hdr-capture.patch"
+    ],
+    "reason": "Negotiate PQ/BT.2020 ten-bit capture and matching HDR metadata with Niri without requiring an active physical monitor.",
+    "upstream": {
+      "url": "https://github.com/LizardByte/Sunshine",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "Equivalent maintained upstream implementation.",
+      "regression": "Build with the replacement, verify software color/protocol tests, then test HDR and SDR Moonlight, client resizing, LG-off streaming and physical HDR output.",
+      "requires_live": true
+    },
+    "classification": "unreviewed",
+    "review_state": "unknown",
+    "enabled": "Optional experimentalHdr feature selected for the pending Tracer generation; running generation remains unchanged.",
+    "last_reviewed": null,
+    "evidence": "Development candidate; not activated or validated against the active NVIDIA/Moonlight session.",
+    "review_surfaces": []
   }
 ]

@@ -67,6 +67,7 @@ in
       };
       compositors = {
         inherit user;
+        experimentalHdr = true;
         nvidiaVramWorkaround = true;
       };
       desktop = {
@@ -376,6 +377,7 @@ in
           compositors.outputs = {
             "LG Electronics LG ULTRAGEAR 101NTCZMT555" = {
               mode = "3440x1440@160";
+              niriHdr.mode = "on";
               scale = 1;
               variableRefreshRate = true;
               # Keep idle desktop updates out of VRR's low-framerate path.
@@ -389,6 +391,12 @@ in
               niriDefaultColumnWidth = 0.5;
             };
             "Moonlight" = {
+              # Explicit capture metadata, independent of the LG's connection or power.
+              # Start at 1000 nits; calibrate against the client's HDR panel during acceptance.
+              niriHdr = {
+                mode = "on";
+                peakLuminance = 1000;
+              };
               scale = 1.75;
               niriDefaultColumnWidth = 1.0;
             };

@@ -1,0 +1,228 @@
+diff --git a/cmake/compile_definitions/linux.cmake b/cmake/compile_definitions/linux.cmake
+index 485e419..8ecabce 100644
+--- a/cmake/compile_definitions/linux.cmake
++++ b/cmake/compile_definitions/linux.cmake
+@@ -216,6 +216,7 @@ if(WAYLAND_FOUND)
+     GEN_WAYLAND("${WAYLAND_PROTOCOLS_DIR}" "unstable/xdg-output" xdg-output-unstable-v1)
+     GEN_WAYLAND("${WAYLAND_PROTOCOLS_DIR}" "unstable/linux-dmabuf" linux-dmabuf-unstable-v1)
+     GEN_WAYLAND("${CMAKE_SOURCE_DIR}/third-party/wlr-protocols" "unstable" wlr-screencopy-unstable-v1)
++    GEN_WAYLAND("${CMAKE_SOURCE_DIR}" "src/platform/linux" niri-hdr-capture-v1)
+ 
+     include_directories(
+             SYSTEM
+diff --git a/src/platform/linux/niri-hdr-capture-v1.xml b/src/platform/linux/niri-hdr-capture-v1.xml
+new file mode 100644
+index 0000000..91d0e83
+--- /dev/null
++++ b/src/platform/linux/niri-hdr-capture-v1.xml
+@@ -0,0 +1,30 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="niri_hdr_capture_v1">
++  <copyright>Copyright 2026. SPDX-License-Identifier: MIT</copyright>
++  <interface name="niri_hdr_capture_manager_v1" version="1">
++    <description summary="explicit PQ capture for a dedicated screencopy manager">
++      Private experimental protocol. Ordinary screencopy remains SDR. Configure a fresh
++      version 3 wlr screencopy manager before requesting any frames. On success every
++      frame from that manager is full-range BT.2020/ST2084 PQ, ABGR2101010, for the
++      specified output only. Parameters are immutable. Output removal or a change in
++      its configured color description fails subsequent frames; recreate the manager.
++      A rejected configuration leaves the manager unmodified. No pixels may be treated
++      as HDR until configured has arrived. Destroying this object does not revert a manager.
++    </description>
++    <request name="destroy" type="destructor"/>
++    <request name="configure">
++      <arg name="manager" type="object" interface="zwlr_screencopy_manager_v1"/>
++      <arg name="output" type="object" interface="wl_output"/>
++    </request>
++    <event name="configured">
++      <arg name="manager" type="object" interface="zwlr_screencopy_manager_v1"/>
++      <arg name="reference_luminance" type="uint" summary="SDR white in cd/m2"/>
++      <arg name="peak_luminance" type="uint" summary="target peak in cd/m2"/>
++      <arg name="min_luminance" type="uint" summary="target black in 0.0001 cd/m2"/>
++      <arg name="max_fall" type="uint" summary="target frame average in cd/m2"/>
++    </event>
++    <event name="unavailable">
++      <arg name="manager" type="object" interface="zwlr_screencopy_manager_v1"/>
++    </event>
++  </interface>
++</protocol>
+diff --git a/src/platform/linux/wayland.cpp b/src/platform/linux/wayland.cpp
+index ee3f2c3..69a9ede 100644
+--- a/src/platform/linux/wayland.cpp
++++ b/src/platform/linux/wayland.cpp
+@@ -243,6 +243,8 @@ namespace wl {
+       screencopy_manager = (zwlr_screencopy_manager_v1 *) wl_registry_bind(registry, id, &zwlr_screencopy_manager_v1_interface, version);
+ 
+       this->interface[WLR_EXPORT_DMABUF] = true;
++    } else if (!std::strcmp(interface, niri_hdr_capture_manager_v1_interface.name)) {
++      hdr_manager = (niri_hdr_capture_manager_v1 *) wl_registry_bind(registry, id, &niri_hdr_capture_manager_v1_interface, 1);
+     } else if (!std::strcmp(interface, zwp_linux_dmabuf_v1_interface.name)) {
+       BOOST_LOG(info) << "[wayland] Found interface: "sv << interface << '(' << id << ") version "sv << version;
+       dmabuf_interface = (zwp_linux_dmabuf_v1 *) wl_registry_bind(registry, id, &zwp_linux_dmabuf_v1_interface, std::min(version, 3u));
+diff --git a/src/platform/linux/wayland.h b/src/platform/linux/wayland.h
+index 5cd24bf..57df285 100644
+--- a/src/platform/linux/wayland.h
++++ b/src/platform/linux/wayland.h
+@@ -15,6 +15,7 @@
+ #ifdef SUNSHINE_BUILD_WAYLAND
+   #include <linux-dmabuf-unstable-v1.h>
+   #include <wlr-screencopy-unstable-v1.h>
++  #include <niri-hdr-capture-v1.h>
+   #include <xdg-output-unstable-v1.h>
+ #endif
+ 
+@@ -395,6 +396,7 @@ namespace wl {
+ 
+     std::vector<std::unique_ptr<monitor_t>> monitors;  ///< Outputs discovered from the Wayland registry.
+     std::map<std::uint32_t, std::vector<std::uint64_t>> supported_modifiers;  ///< DRM format modifiers grouped by format.
++    niri_hdr_capture_manager_v1 *hdr_manager {nullptr};
+     zwlr_screencopy_manager_v1 *screencopy_manager {nullptr};  ///< WLR screencopy global used to request frames.
+     zwp_linux_dmabuf_v1 *dmabuf_interface {nullptr};  ///< Linux DMA-BUF global used to allocate frame buffers.
+     zxdg_output_manager_v1 *output_manager {nullptr};  ///< xdg-output global used to query monitor names and sizes.
+diff --git a/src/platform/linux/wlgrab.cpp b/src/platform/linux/wlgrab.cpp
+index 30be46e..5757c68 100644
+--- a/src/platform/linux/wlgrab.cpp
++++ b/src/platform/linux/wlgrab.cpp
+@@ -3,6 +3,7 @@
+  * @brief Definitions for wlgrab capture.
+  */
+ // standard includes
++#include <drm_fourcc.h>
+ #include <thread>
+ 
+ // local includes
+@@ -96,6 +97,10 @@ namespace wl {
+       }
+       display.roundtrip();
+ 
++      if (interface.monitors.empty()) {
++        BOOST_LOG(error) << "[wlgrab] No outputs available";
++        return -1;
++      }
+       auto monitor = interface.monitors[0].get();
+ 
+       if (!display_name.empty()) {
+@@ -120,6 +125,50 @@ namespace wl {
+ 
+       output = monitor->output;
+ 
++      // Negotiate before the first screencopy request. A 10-bit encoder alone
++      // does not make an SDR desktop HDR; only the explicit compositor reply does.
++      if (config.dynamicRange > 0 && interface.hdr_manager) {
++        if (!use_vram_capture(hwdevice_type)) {
++          BOOST_LOG(error) << "[wlgrab] HDR capture requires the VRAM capture path";
++          return -1;
++        }
++        static const niri_hdr_capture_manager_v1_listener hdr_listener {
++          [](void *data, niri_hdr_capture_manager_v1 *, zwlr_screencopy_manager_v1 *,
++             uint32_t reference, uint32_t peak, uint32_t minimum, uint32_t fall) {
++            auto self = static_cast<wlr_t *>(data);
++            if (!reference || reference > peak || peak > 10000 || minimum > 65535 || fall > peak) {
++              return;
++            }
++            self->hdr_metadata = {};
++            // BT.2020 primaries and D65 white, in HDMI's 1/50000 units.
++            self->hdr_metadata.displayPrimaries[0] = {35400, 14600};
++            self->hdr_metadata.displayPrimaries[1] = {8500, 39850};
++            self->hdr_metadata.displayPrimaries[2] = {6550, 2300};
++            self->hdr_metadata.whitePoint = {15635, 16450};
++            self->hdr_metadata.maxDisplayLuminance = peak;
++            self->hdr_metadata.minDisplayLuminance = minimum;
++            self->hdr_metadata.maxContentLightLevel = peak;
++            self->hdr_metadata.maxFrameAverageLightLevel = fall;
++            self->hdr_enabled = true;
++          },
++          [](void *data, niri_hdr_capture_manager_v1 *, zwlr_screencopy_manager_v1 *) {
++            static_cast<wlr_t *>(data)->hdr_unavailable = true;
++          }
++        };
++        niri_hdr_capture_manager_v1_add_listener(interface.hdr_manager, &hdr_listener, this);
++        niri_hdr_capture_manager_v1_configure(interface.hdr_manager, interface.screencopy_manager, output);
++        display.roundtrip();
++        if (!hdr_enabled && !hdr_unavailable) {
++          BOOST_LOG(error) << "[wlgrab] Missing or invalid HDR negotiation response";
++          return -1;
++        }
++        if (!hdr_enabled) {
++          BOOST_LOG(info) << "[wlgrab] Selected output is SDR; retaining SDR capture";
++        } else {
++          BOOST_LOG(info) << "[wlgrab] Negotiated BT.2020/PQ 10-bit HDR capture, peak " << hdr_metadata.maxDisplayLuminance << " nits";
++        }
++      }
++
+       offset_x = monitor->viewport.offset_x;
+       offset_y = monitor->viewport.offset_y;
+       width = monitor->viewport.width;
+@@ -158,6 +207,14 @@ namespace wl {
+      * @param img Image or frame object to read from or populate.
+      * @return Capture status reported to the streaming pipeline.
+      */
++    bool is_hdr() override { return hdr_enabled; }
++
++    bool get_hdr_metadata(SS_HDR_METADATA &metadata) override {
++      if (!hdr_enabled) { return false; }
++      metadata = hdr_metadata;
++      return true;
++    }
++
+     int dummy_img(platf::img_t *img) override {
+       return 0;
+     }
+@@ -184,6 +241,10 @@ namespace wl {
+       } while (dmabuf.status == dmabuf_t::WAITING);
+ 
+       auto current_frame = dmabuf.current_frame;
++      if (hdr_enabled && dmabuf.status != dmabuf_t::REINIT && current_frame->sd.fourcc != DRM_FORMAT_ABGR2101010) {
++        BOOST_LOG(error) << "[wlgrab] Compositor returned an unexpected HDR buffer format";
++        return platf::capture_e::error;
++      }
+ 
+       if (
+         dmabuf.status == dmabuf_t::REINIT ||
+@@ -196,6 +257,9 @@ namespace wl {
+       return platf::capture_e::ok;
+     }
+ 
++    bool hdr_enabled {false};
++    bool hdr_unavailable {false};
++    SS_HDR_METADATA hdr_metadata {};
+     platf::mem_type_e mem_type;  ///< Mem type.
+ 
+     std::chrono::nanoseconds delay;  ///< Delay before the timer task becomes eligible to run.
+@@ -262,6 +326,10 @@ namespace wl {
+       }
+ 
+       auto current_frame = dmabuf.current_frame;
++      if (hdr_enabled && dmabuf.status != dmabuf_t::REINIT && current_frame->sd.fourcc != DRM_FORMAT_ABGR2101010) {
++        BOOST_LOG(error) << "[wlgrab] Compositor returned an unexpected HDR buffer format";
++        return platf::capture_e::error;
++      }
+ 
+       auto rgb_opt = egl::import_source(egl_display.get(), current_frame->sd);
+ 
+@@ -421,6 +489,10 @@ namespace wl {
+       img->reset();
+ 
+       auto current_frame = dmabuf.current_frame;
++      if (hdr_enabled && dmabuf.status != dmabuf_t::REINIT && current_frame->sd.fourcc != DRM_FORMAT_ABGR2101010) {
++        BOOST_LOG(error) << "[wlgrab] Compositor returned an unexpected HDR buffer format";
++        return platf::capture_e::error;
++      }
+ 
+       ++sequence;
+       img->sequence = sequence;
+@@ -482,6 +554,14 @@ namespace wl {
+      * @param img Image or frame object to read from or populate.
+      * @return Capture status reported to the streaming pipeline.
+      */
++    bool is_hdr() override { return hdr_enabled; }
++
++    bool get_hdr_metadata(SS_HDR_METADATA &metadata) override {
++      if (!hdr_enabled) { return false; }
++      metadata = hdr_metadata;
++      return true;
++    }
++
+     int dummy_img(platf::img_t *img) override {
+       // Empty images are recognized as dummies by the zero sequence number
+       return 0;
