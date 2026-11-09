@@ -1,0 +1,454 @@
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -20,6 +20,7 @@
+     TabletToolTipState, TouchEvent,
+ };
+ use smithay::backend::libinput::LibinputInputBackend;
++use smithay::backend::renderer::utils::RendererSurfaceStateUserData;
+ use smithay::input::dnd::DnDGrab;
+ use smithay::input::keyboard::{keysyms, KeyboardSource, Keysym, Layout, ModifiersState};
+ use smithay::input::pointer::{
+@@ -38,6 +39,7 @@
+ use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+ use smithay::utils::{Logical, Point, Rectangle, Transform, SERIAL_COUNTER};
++use smithay::wayland::compositor::{with_states, SurfaceAttributes};
+ use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitor;
+ use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint};
+ use smithay::wayland::virtual_keyboard::VirtualKeyboardDevice;
+@@ -2917,16 +2919,38 @@
+ 
+         // Handle confined pointer.
+         if let Some((focus_surface, region)) = pointer_confined {
+-            let mut prevent = false;
+-
+-            // Prevent the pointer from leaving the focused surface.
+-            if Some(&focus_surface.0) != under.surface.as_ref().map(|(s, _)| s) {
+-                prevent = true;
+-            }
++            let new_pos_within_surface = new_pos - focus_surface.1;
++
++            // Confinement follows the surface's input region, not which window is
++            // currently on top. Otherwise an overlapping window becomes a pointer
++            // barrier instead of receiving pointer focus and releasing confinement.
++            // The stored origin already includes subsurface and layout offsets.
++            let within_surface = with_states(&focus_surface.0, |states| {
++                let size = states
++                    .data_map
++                    .get::<RendererSurfaceStateUserData>()
++                    .and_then(|data| data.lock().unwrap().surface_size());
++                let Some(size) = size else { return false };
++
++                if !Rectangle::from_size(size)
++                    .to_f64()
++                    .contains(new_pos_within_surface)
++                {
++                    return false;
++                }
++
++                states
++                    .cached_state
++                    .get::<SurfaceAttributes>()
++                    .current()
++                    .input_region
++                    .as_ref()
++                    .is_none_or(|region| region.contains(new_pos_within_surface.to_i32_floor()))
++            });
++            let mut prevent = !within_surface;
+ 
+             // Prevent the pointer from leaving the confine region, if any.
+             if let Some(region) = region {
+-                let new_pos_within_surface = new_pos - focus_surface.1;
+                 if !region.contains(new_pos_within_surface.to_i32_round()) {
+                     prevent = true;
+                 }
+diff --git a/src/tests/client.rs b/src/tests/client.rs
+--- a/src/tests/client.rs
++++ b/src/tests/client.rs
+@@ -74,6 +74,8 @@
+     pub layer_shell: Option<ZwlrLayerShellV1>,
+     pub virtual_pointer_manager: Option<ZwlrVirtualPointerManagerV1>,
+     pub virtual_pointer: Option<ZwlrVirtualPointerV1>,
++    pub pointer_constraints: Option<super::pointer_constraints::ZwpPointerConstraintsV1>,
++    pub relative_pointer_manager: Option<super::pointer_constraints::ZwpRelativePointerManagerV1>,
+     pub spbm: Option<WpSinglePixelBufferManagerV1>,
+     pub viewporter: Option<WpViewporter>,
+     pub ksim: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
+@@ -291,6 +293,8 @@
+             layer_shell: None,
+             virtual_pointer_manager: None,
+             virtual_pointer: None,
++            pointer_constraints: None,
++            relative_pointer_manager: None,
+             spbm: None,
+             viewporter: None,
+             ksim: None,
+@@ -840,6 +844,14 @@
+                 } else if interface == ZwlrVirtualPointerManagerV1::interface().name {
+                     let version = min(version, ZwlrVirtualPointerManagerV1::interface().version);
+                     state.virtual_pointer_manager = Some(registry.bind(name, version, qh, ()));
++                } else if interface
++                    == super::pointer_constraints::ZwpPointerConstraintsV1::interface().name
++                {
++                    state.pointer_constraints = Some(registry.bind(name, 1, qh, ()));
++                } else if interface
++                    == super::pointer_constraints::ZwpRelativePointerManagerV1::interface().name
++                {
++                    state.relative_pointer_manager = Some(registry.bind(name, 1, qh, ()));
+                 } else if interface == WpSinglePixelBufferManagerV1::interface().name {
+                     let version = min(version, WpSinglePixelBufferManagerV1::interface().version);
+                     state.spbm = Some(registry.bind(name, version, qh, ()));
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -14,2 +14,3 @@
+ mod layer_shell;
++mod pointer_constraints;
+ mod remove_output;
+diff --git a/src/tests/pointer_constraints.rs b/src/tests/pointer_constraints.rs
+--- /dev/null
++++ b/src/tests/pointer_constraints.rs
+@@ -0,0 +1,342 @@
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::{Arc, Mutex};
++
++use niri_config::Config;
++use niri_ipc::PositionChange;
++use smithay::desktop::Window;
++use smithay::reexports::wayland_protocols::wp::pointer_constraints::zv1::client::zwp_confined_pointer_v1::{self, ZwpConfinedPointerV1};
++use smithay::reexports::wayland_protocols::wp::pointer_constraints::zv1::client::zwp_locked_pointer_v1::{self, ZwpLockedPointerV1};
++pub use smithay::reexports::wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1;
++use smithay::reexports::wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::Lifetime;
++pub use smithay::reexports::wayland_protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1;
++use smithay::reexports::wayland_protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_v1::{self, ZwpRelativePointerV1};
++use smithay::utils::{Logical, Point};
++use wayland_client::protocol::wl_pointer::WlPointer;
++use wayland_client::protocol::wl_region::WlRegion;
++use wayland_client::protocol::wl_surface::WlSurface;
++use wayland_client::{Connection, Dispatch, QueueHandle};
++
++use super::client::{ClientId, State};
++use super::Fixture;
++
++wayland_client::delegate_noop!(State: ZwpPointerConstraintsV1);
++wayland_client::delegate_noop!(State: ignore WlPointer);
++wayland_client::delegate_noop!(State: WlRegion);
++wayland_client::delegate_noop!(State: ZwpRelativePointerManagerV1);
++
++type RelativeMotionLog = Arc<Mutex<Vec<(f64, f64)>>>;
++
++impl Dispatch<ZwpRelativePointerV1, RelativeMotionLog> for State {
++    fn event(
++        _: &mut Self,
++        _: &ZwpRelativePointerV1,
++        event: zwp_relative_pointer_v1::Event,
++        motions: &RelativeMotionLog,
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++        match event {
++            zwp_relative_pointer_v1::Event::RelativeMotion { dx, dy, .. } => {
++                motions.lock().unwrap().push((dx, dy));
++            }
++            _ => unreachable!(),
++        }
++    }
++}
++
++impl Dispatch<ZwpConfinedPointerV1, Arc<AtomicBool>> for State {
++    fn event(
++        _: &mut Self,
++        _: &ZwpConfinedPointerV1,
++        event: zwp_confined_pointer_v1::Event,
++        active: &Arc<AtomicBool>,
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++        match event {
++            zwp_confined_pointer_v1::Event::Confined => active.store(true, Ordering::Relaxed),
++            zwp_confined_pointer_v1::Event::Unconfined => active.store(false, Ordering::Relaxed),
++            _ => unreachable!(),
++        }
++    }
++}
++
++impl Dispatch<ZwpLockedPointerV1, Arc<AtomicBool>> for State {
++    fn event(
++        _: &mut Self,
++        _: &ZwpLockedPointerV1,
++        event: zwp_locked_pointer_v1::Event,
++        active: &Arc<AtomicBool>,
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++        match event {
++            zwp_locked_pointer_v1::Event::Locked => active.store(true, Ordering::Relaxed),
++            zwp_locked_pointer_v1::Event::Unlocked => active.store(false, Ordering::Relaxed),
++            _ => unreachable!(),
++        }
++    }
++}
++
++struct Scene {
++    fixture: Fixture,
++    client: ClientId,
++    game_surface: WlSurface,
++    game: Window,
++    overlay: Window,
++    pointer: WlPointer,
++    _relative_pointer: ZwpRelativePointerV1,
++    relative_motions: RelativeMotionLog,
++}
++
++impl Scene {
++    fn new(fullscreen: bool, focus_follows_mouse: bool) -> Self {
++        let mut config = Config::parse_mem(
++            r#"
++            layout {
++                gaps 0
++                floating-above-fullscreen
++                focus-ring { off; }
++                border { off; }
++            }
++            window-rule { open-floating true; }
++            "#,
++        )
++        .unwrap();
++        if focus_follows_mouse {
++            config.input.focus_follows_mouse = Some(niri_config::input::FocusFollowsMouse {
++                max_scroll_amount: None,
++            });
++        }
++        let mut f = Fixture::with_config(config);
++        f.add_output(1, (800, 600));
++        let client = f.add_client();
++
++        let window = f.client(client).create_window();
++        let game_surface = window.surface.clone();
++        window.commit();
++        f.roundtrip(client);
++        let window = f.client(client).window(&game_surface);
++        window.attach_new_buffer();
++        window.set_size(400, 400);
++        window.ack_last_and_commit();
++        f.double_roundtrip(client);
++        let game = f.niri().layout.windows().next().unwrap().1.window.clone();
++        if fullscreen {
++            f.niri().layout.set_fullscreen(&game, true);
++            f.double_roundtrip(client);
++            let window = f.client(client).window(&game_surface);
++            window.set_size(800, 600);
++            window.ack_last_and_commit();
++            f.double_roundtrip(client);
++        } else {
++            f.niri().layout.move_floating_window(
++                Some(&game),
++                PositionChange::SetFixed(100.),
++                PositionChange::SetFixed(100.),
++                false,
++            );
++        }
++
++        let window = f.client(client).create_window();
++        let overlay_surface = window.surface.clone();
++        window.commit();
++        f.roundtrip(client);
++        let window = f.client(client).window(&overlay_surface);
++        window.attach_new_buffer();
++        window.set_size(100, 100);
++        window.ack_last_and_commit();
++        f.double_roundtrip(client);
++        let overlay = f
++            .niri()
++            .layout
++            .windows()
++            .find(|(_, mapped)| mapped.window != game)
++            .unwrap()
++            .1
++            .window
++            .clone();
++        f.niri().layout.move_floating_window(
++            Some(&overlay),
++            PositionChange::SetFixed(250.),
++            PositionChange::SetFixed(150.),
++            false,
++        );
++        // Keyboard focus stays on the game, while the overlay remains above it.
++        f.niri().layout.activate_window_without_raising(&game);
++        f.niri_complete_animations();
++        f.double_roundtrip(client);
++
++        let state = &mut f.client(client).state;
++        let seat = state.seats.keys().next().unwrap();
++        let pointer = seat.get_pointer(&state.qh, ());
++        let relative_motions = RelativeMotionLog::default();
++        let relative_pointer = state
++            .relative_pointer_manager
++            .as_ref()
++            .unwrap()
++            .get_relative_pointer(&pointer, &state.qh, relative_motions.clone());
++        let virtual_pointer = state.virtual_pointer();
++        virtual_pointer.motion_absolute(0, 150, 200, 800, 600);
++        virtual_pointer.frame();
++        f.double_roundtrip(client);
++
++        let scene = Self {
++            fixture: f,
++            client,
++            game_surface,
++            game,
++            overlay,
++            pointer,
++            _relative_pointer: relative_pointer,
++            relative_motions,
++        };
++        scene.assert_position((150., 200.));
++        scene.assert_pointer_focus(&scene.game);
++        scene
++    }
++
++    fn assert_position(&self, expected: (f64, f64)) {
++        let pointer = self
++            .fixture
++            .state
++            .server
++            .state
++            .niri
++            .seat
++            .get_pointer()
++            .unwrap();
++        assert_eq!(
++            pointer.current_location(),
++            Point::<f64, Logical>::from(expected)
++        );
++    }
++
++    fn assert_pointer_focus(&self, window: &Window) {
++        let pointer = self
++            .fixture
++            .state
++            .server
++            .state
++            .niri
++            .seat
++            .get_pointer()
++            .unwrap();
++        assert_eq!(
++            pointer.current_focus().as_ref(),
++            Some(window.toplevel().unwrap().wl_surface())
++        );
++    }
++
++    fn motion(&mut self, dx: f64, dy: f64) {
++        let pointer = self.fixture.client(self.client).state.virtual_pointer();
++        pointer.motion(1, dx, dy);
++        pointer.frame();
++        self.fixture.double_roundtrip(self.client);
++    }
++
++    fn confine(&mut self, region: Option<&WlRegion>) -> (ZwpConfinedPointerV1, Arc<AtomicBool>) {
++        let active = Arc::new(AtomicBool::new(false));
++        let state = &self.fixture.client(self.client).state;
++        let constraint = state.pointer_constraints.as_ref().unwrap().confine_pointer(
++            &self.game_surface,
++            &self.pointer,
++            region,
++            Lifetime::Persistent,
++            &state.qh,
++            active.clone(),
++        );
++        self.fixture.double_roundtrip(self.client);
++        assert!(
++            active.load(Ordering::Relaxed),
++            "test must start with active confinement"
++        );
++        (constraint, active)
++    }
++
++    fn region(&mut self, x: i32, y: i32, width: i32, height: i32) -> WlRegion {
++        let state = &self.fixture.client(self.client).state;
++        let region = state
++            .compositor
++            .as_ref()
++            .unwrap()
++            .create_region(&state.qh, ());
++        region.add(x, y, width, height);
++        region
++    }
++}
++
++#[test]
++fn confinement_allows_entering_overlapping_window() {
++    for fullscreen in [false, true] {
++        for focus_follows_mouse in [false, true] {
++            let mut scene = Scene::new(fullscreen, focus_follows_mouse);
++            let (_constraint, active) = scene.confine(None);
++            scene.motion(150., 0.);
++            scene.assert_position((300., 200.));
++            scene.assert_pointer_focus(&scene.overlay);
++            assert!(
++                !active.load(Ordering::Relaxed),
++                "entering overlay releases confinement"
++            );
++        }
++    }
++}
++
++#[test]
++fn confinement_still_rejects_leaving_surface_bounds() {
++    let mut scene = Scene::new(false, false);
++    let (_constraint, active) = scene.confine(None);
++    scene.motion(-100., 0.);
++    scene.assert_position((150., 200.));
++    scene.assert_pointer_focus(&scene.game);
++    assert!(active.load(Ordering::Relaxed));
++}
++
++#[test]
++fn confinement_still_rejects_leaving_explicit_region() {
++    let mut scene = Scene::new(false, false);
++    let region = scene.region(0, 0, 125, 400);
++    let (_constraint, active) = scene.confine(Some(&region));
++    scene.motion(150., 0.);
++    scene.assert_position((150., 200.));
++    scene.assert_pointer_focus(&scene.game);
++    assert!(active.load(Ordering::Relaxed));
++}
++
++#[test]
++fn confinement_still_rejects_surface_input_region_holes() {
++    let mut scene = Scene::new(false, false);
++    let region = scene.region(0, 0, 400, 400);
++    region.subtract(180, 80, 60, 60);
++    scene.game_surface.set_input_region(Some(&region));
++    scene.game_surface.commit();
++    scene.fixture.double_roundtrip(scene.client);
++    let (_constraint, active) = scene.confine(None);
++    scene.motion(150., 0.);
++    scene.assert_position((150., 200.));
++    scene.assert_pointer_focus(&scene.game);
++    assert!(active.load(Ordering::Relaxed));
++}
++
++#[test]
++fn locked_pointer_does_not_enter_overlapping_window() {
++    let mut scene = Scene::new(true, true);
++    let active = Arc::new(AtomicBool::new(false));
++    let state = &scene.fixture.client(scene.client).state;
++    let _constraint = state.pointer_constraints.as_ref().unwrap().lock_pointer(
++        &scene.game_surface,
++        &scene.pointer,
++        None,
++        Lifetime::Persistent,
++        &state.qh,
++        active.clone(),
++    );
++    scene.fixture.double_roundtrip(scene.client);
++    assert!(active.load(Ordering::Relaxed));
++    scene.motion(150., 0.);
++    scene.assert_position((150., 200.));
++    scene.assert_pointer_focus(&scene.game);
++    assert!(active.load(Ordering::Relaxed));
++    assert_eq!(*scene.relative_motions.lock().unwrap(), [(150., 0.)]);
++}

@@ -304,6 +304,33 @@
     "review_surfaces": []
   },
   {
+    "id": "patch-niri-pointer-confinement-overlays",
+    "owner": "desktop-compositors",
+    "kind": "local",
+    "source": "patches/niri-pointer-confinement-overlays.patch",
+    "source_paths": [
+      "patches/niri-pointer-confinement-overlays.patch",
+      "modules/nixos/compositors.nix"
+    ],
+    "reason": "Check confined pointer motion against the constrained surface bounds and input region instead of the topmost hit surface, allowing interactive overlays without disabling camera locks.",
+    "upstream": {
+      "url": "https://github.com/niri-wm/niri",
+      "tracking": "manual",
+      "issue": "https://github.com/niri-wm/niri/issues/4192"
+    },
+    "removal": {
+      "target": "A selected upstream Niri source that allows entering overlapping surfaces while preserving the actual confinement region.",
+      "regression": "Run tests::pointer_constraints with and without this patch; verify floating overlay entry, outer surface boundaries, committed input regions, explicit confinement regions and locked relative motion. Verify WoW camera movement and a Discord video pop-out on the live desktop.",
+      "requires_live": true
+    },
+    "classification": "unreviewed",
+    "review_state": "unknown",
+    "enabled": "selected for adaptive Niri builds, including experimental HDR",
+    "last_reviewed": null,
+    "evidence": "The running source rejects pointer motion whenever the topmost surface changes. Local patch and protocol regression tests address upstream issue 4192; live acceptance is required.",
+    "review_surfaces": []
+  },
+  {
     "id": "patch-niri-virtual-presentation-feedback",
     "owner": "desktop-compositors",
     "kind": "local",

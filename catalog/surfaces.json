@@ -3877,6 +3877,11 @@
     "type": "source",
     "owner": "desktop-compositors"
   },
+  "patches/niri-pointer-confinement-overlays.patch": {
+    "source": "patches/niri-pointer-confinement-overlays.patch",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
   "patches/niri-virtual-presentation-feedback.patch": {
     "source": "patches/niri-virtual-presentation-feedback.patch",
     "type": "source",
