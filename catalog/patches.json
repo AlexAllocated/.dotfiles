@@ -1005,9 +1005,9 @@
     },
     "classification": "unreviewed",
     "review_state": "unknown",
-    "enabled": "declared; selected target and runtime not yet verified",
+    "enabled": "Fallback source retained; Tracer selects the separate GE native Wayland pin.",
     "last_reviewed": null,
-    "evidence": "Source declaration indexed. No claim that upstream contains the fix or that removal passed validation.",
+    "evidence": "The Valve runtime lacks winewayland.drv; its X11 DXGI output probe reports SDR. Retained intact for rollback and XRandR regression comparison.",
     "review_surfaces": []
   },
   {
@@ -2090,6 +2090,33 @@
     "enabled": "Optional experimentalHdr feature selected for the pending Tracer generation; running generation remains unchanged.",
     "last_reviewed": null,
     "evidence": "Development candidate; not activated or validated against the active NVIDIA/Moonlight session.",
+    "review_surfaces": []
+  },
+  {
+    "id": "battlenet-ge-proton-pin",
+    "owner": "battlenet",
+    "kind": "pin",
+    "source": "pins/battlenet-ge-proton.json",
+    "source_paths": [
+      "pins/battlenet-ge-proton.json",
+      "packages/battlenet-ge-proton.nix"
+    ],
+    "reason": "Native Wine Wayland and automatic HDR output detection for the Niri headless Moonlight output; preserve a reproducible runtime across updates.",
+    "upstream": {
+      "url": "https://github.com/GloriousEggroll/proton-ge-custom",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "A maintained runtime package that preserves native Wayland Battle.net rendering, WoW HDR and adaptive output sizing.",
+      "regression": "Build and launch the replacement through UMU; verify Battle.net UI, native Wayland game windows, DXGI HDR output and actual game HDR color description, SDR fallback and Moonlight resizing.",
+      "requires_live": true
+    },
+    "classification": "experimental",
+    "review_state": "required",
+    "enabled": "Selected for Tracer native Wayland Battle.net and games.",
+    "last_reviewed": "2026-11-08",
+    "evidence": "Official archive checksum verified. Battle.net and WoW launch natively; WoW submits a 10-bit PQ/BT.2020 swapchain with a committed HDR image description. Isolated DXGI query auto-detects HDR. Physical LG/hotplug acceptance remains pending.",
     "review_surfaces": []
   }
 ]

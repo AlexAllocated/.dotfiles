@@ -407,9 +407,10 @@ in
             haloCampaignEvolved.enable = true;
             battleNet.enable = true;
             battleNet.useUmu = true;
-            # Keep the tested runtime immutable across Steam updates and Nix
-            # rollbacks. The snapshot retains the migrated Wine 11 session.
-            battleNet.protonPath = toString (pkgs.callPackage ../../packages/battlenet-proton.nix { });
+            # Native Wine Wayland carries the game's HDR color description to
+            # Niri. The pinned Valve/XRandR runtime remains available for rollback.
+            battleNet.protonPath = toString (pkgs.callPackage ../../packages/battlenet-ge-proton.nix { });
+            battleNet.nativeWayland = true;
             # Diablo sizes its cache too aggressively with the full 16 GB
             # reported. Preserve room for the desktop and active screen streams.
             battleNet.diabloReportedVramMiB = 8192;

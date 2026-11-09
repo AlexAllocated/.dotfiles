@@ -13,6 +13,13 @@ let
   battleNetAppId = toString cfg.battleNet.appId;
   battleNetPrefix = "${config.xdg.dataHome}/Steam/steamapps/compatdata/${battleNetAppId}";
   battleNetExecutable = "${battleNetPrefix}/pfx/drive_c/Program Files (x86)/Battle.net/Battle.net.exe";
+  battleNetWaylandEnvironment = lib.optionalString cfg.battleNet.nativeWayland ''
+    if [[ -z "''${WAYLAND_DISPLAY:-}" ]]; then
+      printf 'Battle.net native Wayland requires an active Wayland session\n' >&2
+      exit 1
+    fi
+    export PROTON_ENABLE_WAYLAND=1
+  '';
   battleNetForceClose = pkgs.callPackage ../../packages/battlenet-force-close.nix {
     prefix = "${battleNetPrefix}/pfx";
   };
@@ -129,6 +136,7 @@ let
     text = ''
       export WINEPREFIX=${lib.escapeShellArg "${battleNetPrefix}/pfx"}
       export PROTONPATH=${lib.escapeShellArg cfg.battleNet.protonPath}
+      ${battleNetWaylandEnvironment}
       if [[ ! -f "$PROTONPATH/proton" ]]; then
         printf 'Battle.net Proton runtime is missing: %s\n' "$PROTONPATH" >&2
         exit 1
@@ -161,11 +169,13 @@ let
         printf 'Another Battle.net startup is still in progress\n' >&2
         exit 1
       fi
-      start_display_sync() {
-        # Own this independently of a short-lived focus/URI launcher. Desktop
-        # launch services may kill background children when that launcher exits.
-        systemctl --user start battlenet-display-sync.service
-      }
+      ${lib.optionalString (!cfg.battleNet.nativeWayland) ''
+        start_display_sync() {
+          # Own this independently of a short-lived focus/URI launcher. Desktop
+          # launch services may kill background children when that launcher exits.
+          systemctl --user start battlenet-display-sync.service
+        }
+      ''}
       executable=${lib.escapeShellArg battleNetExecutable}
       if [[ ! -f "$executable" ]]; then
         flock -u 9
@@ -183,10 +193,10 @@ let
       if (($# == 0)) && window_id=$(niri msg --json windows 2>/dev/null | jq -r '
         first(.[] | select(.title == "Battle.net" and
           ((.app_id // "" | ascii_downcase) |
-           test("^steam_app_(battlenet|[0-9]+)$|^battle[.]net[.]exe$"))) | .id) // empty
+           test("^steam_app_(battlenet|[0-9]+)$|^(wine[.])?battle[.]net([.]exe)?$"))) | .id) // empty
       ') && [[ -n "$window_id" ]]; then
         if niri msg action focus-window --id "$window_id"; then
-          start_display_sync
+          ${lib.optionalString (!cfg.battleNet.nativeWayland) "start_display_sync"}
           exit 0
         fi
       fi
@@ -211,19 +221,19 @@ let
       # window, including while the bridge is restarting.
       PROTON_VERB=runinprefix timeout --kill-after=5 30 umu-run 'C:\windows\system32\reg.exe' add \
         'HKCU\Software\Wine\Explorer' /v ShowSystray /t REG_DWORD /d 0 /f
-      # Proton's emulated mode can retain the old resolution after a streaming
-      # display changes, overflowing monitor_get_dpi's packed scaling ratio.
-      # Use the driver's current mode instead. Current Proton Experimental
-      # uses the normal boolean meaning: "N" disables modeset emulation.
-      # The earlier inverted interpretation changed with the October runtime
-      # update; validate changes with wine-modeset-policy-test.exe.
-      PROTON_VERB=runinprefix timeout --kill-after=5 30 umu-run 'C:\windows\system32\reg.exe' add \
-        'HKCU\Software\Wine\X11 Driver' /v EmulateModeset /t REG_SZ /d N /f
+      ${lib.optionalString (!cfg.battleNet.nativeWayland) ''
+        # Proton's emulated mode can retain the old resolution after a streaming
+        # display changes, overflowing monitor_get_dpi's packed scaling ratio.
+        # Use the X11 driver's current mode instead; native Wayland follows its
+        # compositor outputs directly and must not run the XRandR repair path.
+        PROTON_VERB=runinprefix timeout --kill-after=5 30 umu-run 'C:\windows\system32\reg.exe' add \
+          'HKCU\Software\Wine\X11 Driver' /v EmulateModeset /t REG_SZ /d N /f
+      ''}
       if [[ -n "$dpi" ]]; then
         PROTON_VERB=runinprefix timeout --kill-after=5 30 umu-run 'C:\windows\system32\reg.exe' add \
           'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$dpi" /f
       fi
-      start_display_sync
+      ${lib.optionalString (!cfg.battleNet.nativeWayland) "start_display_sync"}
       # run waits for all non-system Wine processes, not just its executable.
       # Helpers above must use runinprefix; only the application uses run.
       flock -u 9
@@ -246,6 +256,7 @@ let
     text = ''
       export WINEPREFIX=${lib.escapeShellArg "${battleNetPrefix}/pfx"}
       export PROTONPATH=${lib.escapeShellArg cfg.battleNet.protonPath}
+      ${battleNetWaylandEnvironment}
       export GAMEID=umu-battlenet STORE=battlenet PROTON_VERB=runinprefix WINELOADERNOEXEC=1 PROTON_USE_XALIA=0
       printf 'Runtime: %s\n' "$(cat "$PROTONPATH/version")"
       niri msg --json outputs
@@ -458,6 +469,7 @@ in
     battleNet = {
       enable = lib.mkEnableOption "Battle.net browser callbacks for a Steam-managed Proton prefix";
       useUmu = lib.mkEnableOption "declarative Battle.net and Heroes launchers using UMU/GE-Proton";
+      nativeWayland = lib.mkEnableOption "native Wine Wayland for Battle.net and its games, including compositor HDR support; requires a compatible Proton runtime";
       disableBrowserHardwareAcceleration = lib.mkOption {
         type = lib.types.bool;
         default = true;
@@ -642,7 +654,7 @@ in
       ]);
     })
     (lib.mkIf (linuxWorkstation && cfg.battleNet.enable && cfg.battleNet.useUmu) {
-      systemd.user.services.battlenet-display-sync = {
+      systemd.user.services.battlenet-display-sync = lib.mkIf (!cfg.battleNet.nativeWayland) {
         Unit = {
           Description = "Maintain Battle.net's Wine display aliases from XRandR";
           PartOf = [ "graphical-session.target" ];
@@ -661,7 +673,7 @@ in
         battleNetDiagnostics
         wowDisplaySettings
       ];
-      systemd.user.services.battlenet-display-sync-failed = {
+      systemd.user.services.battlenet-display-sync-failed = lib.mkIf (!cfg.battleNet.nativeWayland) {
         Unit.Description = "Report exhausted Battle.net display recovery";
         Service = {
           Type = "oneshot";

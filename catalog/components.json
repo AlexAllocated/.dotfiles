@@ -1707,7 +1707,7 @@
   {
     "id": "battlenet",
     "name": "Battle.net Proton session and recovery",
-    "purpose": "Stage the selected Proton build, launch Battle.net, keep its settings stable, expose tray recovery and close only processes verified to belong to its Wine prefix.",
+    "purpose": "Launch Battle.net and its games through an explicitly pinned UMU runtime, including native Wayland HDR on Tracer, retain the Valve/XRandR fallback, and provide prefix-scoped recovery.",
     "capability": "gaming",
     "platforms": [
       "nixos",
@@ -1726,7 +1726,9 @@
       "scripts/gaming/wine-session.py",
       "packages/battlenet-force-close.nix",
       "packages/battlenet-proton.nix",
-      "pins/battlenet-proton.json"
+      "pins/battlenet-proton.json",
+      "packages/battlenet-ge-proton.nix",
+      "pins/battlenet-ge-proton.json"
     ],
     "owns": [
       "scripts/gaming/battlenet-force-close.py",
@@ -1735,7 +1737,9 @@
       "scripts/gaming/wine-session.py",
       "packages/battlenet-force-close.nix",
       "packages/battlenet-proton.nix",
-      "pins/battlenet-proton.json"
+      "pins/battlenet-proton.json",
+      "packages/battlenet-ge-proton.nix",
+      "pins/battlenet-ge-proton.json"
     ],
     "commands": [
       "battlenet",
@@ -1753,9 +1757,9 @@
     "installed_locations": [],
     "disable": "Remove or disable this component in scripts/gaming/battlenet-force-close.py, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Run prefix/process and settings tests, launch the actual client and test recovery without affecting unrelated Wine games.",
-      "last_verified": null,
-      "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
+      "procedure": "Run prefix, settings and launcher tests; verify Battle.net UI, native Wayland WoW HDR color space and adaptive output sizing; test recovery without affecting unrelated Wine games.",
+      "last_verified": "2026-11-08",
+      "evidence": "GE native Wayland candidate opens Battle.net and WoW; WoW uses a 10-bit PQ/BT.2020 Vulkan swapchain and commits the HDR image description to Niri. Isolated DXGI probe detects HDR without a force flag. Physical LG/hotplug validation remains pending."
     },
     "relationships": [
       "gaming-launchers",

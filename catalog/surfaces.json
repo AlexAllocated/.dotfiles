@@ -248,6 +248,12 @@
     "anchor": "externalHandler = workstation.home-manager.users.alex.xdg.desktopEntries.firefox-focused.exec;",
     "owner": "native-manifests"
   },
+  "flake.nix::ap = workstation.systemd.services.hostapd;": {
+    "source": "flake.nix",
+    "type": "declaration",
+    "anchor": "ap = workstation.systemd.services.hostapd;",
+    "owner": "native-manifests"
+  },
   "hosts/chev-desktop/default.nix": {
     "source": "hosts/chev-desktop/default.nix",
     "type": "source",
@@ -359,6 +365,29 @@
     "source": "lib/mango-package.nix",
     "type": "declaration",
     "anchor": "mango.overrideAttrs (old: {",
+    "owner": "desktop-compositors"
+  },
+  "lib/niri-hdr-source.nix": {
+    "source": "lib/niri-hdr-source.nix",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
+  "lib/niri-hdr-source.nix::name = \"niri-experimental-hdr-source\";": {
+    "source": "lib/niri-hdr-source.nix",
+    "type": "declaration",
+    "anchor": "name = \"niri-experimental-hdr-source\";",
+    "owner": "desktop-compositors"
+  },
+  "lib/niri-hdr-source.nix::name = \"smithay-experimental-hdr-source\";": {
+    "source": "lib/niri-hdr-source.nix",
+    "type": "declaration",
+    "anchor": "name = \"smithay-experimental-hdr-source\";",
+    "owner": "desktop-compositors"
+  },
+  "lib/niri-hdr-source.nix::rev = \"<native value>\";": {
+    "source": "lib/niri-hdr-source.nix",
+    "type": "declaration",
+    "anchor": "rev = \"<native value>\";",
     "owner": "desktop-compositors"
   },
   "lib/toolsets.nix": {
@@ -906,6 +935,18 @@
     "anchor": "name = \"halo-campaign-evolved\";",
     "owner": "gaming-launchers"
   },
+  "modules/home/gaming.nix::steamDisplayScale = pkgs.writeShellApplication {": {
+    "source": "modules/home/gaming.nix",
+    "type": "declaration",
+    "anchor": "steamDisplayScale = pkgs.writeShellApplication {",
+    "owner": "gaming-launchers"
+  },
+  "modules/home/gaming.nix::name = \"steam-display-scale\";": {
+    "source": "modules/home/gaming.nix",
+    "type": "declaration",
+    "anchor": "name = \"steam-display-scale\";",
+    "owner": "gaming-launchers"
+  },
   "modules/home/gaming.nix::steamUiHealthcheck = pkgs.writeShellApplication {": {
     "source": "modules/home/gaming.nix",
     "type": "declaration",
@@ -1002,6 +1043,12 @@
     "anchor": "systemd.user.services.steam-autostart = {",
     "owner": "gaming-launchers"
   },
+  "modules/home/gaming.nix::systemd.user.services.steam-display-scale = {": {
+    "source": "modules/home/gaming.nix",
+    "type": "declaration",
+    "anchor": "systemd.user.services.steam-display-scale = {",
+    "owner": "gaming-launchers"
+  },
   "modules/home/gaming.nix::systemd.user.services.steam-ui-healthcheck = {": {
     "source": "modules/home/gaming.nix",
     "type": "declaration",
@@ -1026,16 +1073,16 @@
     "anchor": "name = \"Battle.net Proton URI Handler\";",
     "owner": "gaming-launchers"
   },
-  "modules/home/gaming.nix::systemd.user.services.battlenet-display-sync = {": {
+  "modules/home/gaming.nix::systemd.user.services.battlenet-display-sync = lib.mkIf (!cfg.battleNet.nativeWayland) {": {
     "source": "modules/home/gaming.nix",
     "type": "declaration",
-    "anchor": "systemd.user.services.battlenet-display-sync = {",
+    "anchor": "systemd.user.services.battlenet-display-sync = lib.mkIf (!cfg.battleNet.nativeWayland) {",
     "owner": "gaming-launchers"
   },
-  "modules/home/gaming.nix::systemd.user.services.battlenet-display-sync-failed = {": {
+  "modules/home/gaming.nix::systemd.user.services.battlenet-display-sync-failed = lib.mkIf (!cfg.battleNet.nativeWayland) {": {
     "source": "modules/home/gaming.nix",
     "type": "declaration",
-    "anchor": "systemd.user.services.battlenet-display-sync-failed = {",
+    "anchor": "systemd.user.services.battlenet-display-sync-failed = lib.mkIf (!cfg.battleNet.nativeWayland) {",
     "owner": "gaming-launchers"
   },
   "modules/home/gaming.nix::home.activation.wowDisplaySettings = lib.hm.dag.entryAfter [ \"writeBoundary\" ] ''": {
@@ -1239,6 +1286,23 @@
     "type": "declaration",
     "anchor": "home.activation.canonicalTmuxConfiguration = lib.mkIf workstation (",
     "owner": "terminal"
+  },
+  "modules/home/unreal-engine.nix": {
+    "source": "modules/home/unreal-engine.nix",
+    "type": "source",
+    "owner": "unreal-engine"
+  },
+  "modules/home/unreal-engine.nix::xdg.desktopEntries.unreal-engine = {": {
+    "source": "modules/home/unreal-engine.nix",
+    "type": "declaration",
+    "anchor": "xdg.desktopEntries.unreal-engine = {",
+    "owner": "unreal-engine"
+  },
+  "modules/home/unreal-engine.nix::name = \"Unreal Engine\";": {
+    "source": "modules/home/unreal-engine.nix",
+    "type": "declaration",
+    "anchor": "name = \"Unreal Engine\";",
+    "owner": "unreal-engine"
   },
   "modules/home/wallpaper.nix": {
     "source": "modules/home/wallpaper.nix",
@@ -1575,16 +1639,16 @@
     "type": "source",
     "owner": "desktop-compositors"
   },
-  "modules/nixos/compositors.nix::niriPackage = pkgs.niri.overrideAttrs (oldAttrs: {": {
-    "source": "modules/nixos/compositors.nix",
-    "type": "declaration",
-    "anchor": "niriPackage = pkgs.niri.overrideAttrs (oldAttrs: {",
-    "owner": "desktop-compositors"
-  },
   "modules/nixos/compositors.nix::rev = \"<native value>\";": {
     "source": "modules/nixos/compositors.nix",
     "type": "declaration",
     "anchor": "rev = \"<native value>\";",
+    "owner": "desktop-compositors"
+  },
+  "modules/nixos/compositors.nix::niriPackage = pkgs.niri.overrideAttrs (oldAttrs: {": {
+    "source": "modules/nixos/compositors.nix",
+    "type": "declaration",
+    "anchor": "niriPackage = pkgs.niri.overrideAttrs (oldAttrs: {",
     "owner": "desktop-compositors"
   },
   "modules/nixos/compositors.nix::url = \"https://github.com/niri-wm/niri/compare/<native comparison>.diff\";": {
@@ -1988,6 +2052,12 @@
     "anchor": "}).overrideAttrs",
     "owner": "desktop-integration"
   },
+  "modules/nixos/desktop.nix::postPatch =": {
+    "source": "modules/nixos/desktop.nix",
+    "type": "declaration",
+    "anchor": "postPatch =",
+    "owner": "desktop-integration"
+  },
   "modules/nixos/desktop.nix::launcher = pkgs.writeShellApplication {": {
     "source": "modules/nixos/desktop.nix",
     "type": "declaration",
@@ -2286,6 +2356,12 @@
     "source": "modules/nixos/desktop.nix",
     "type": "declaration",
     "anchor": "systemd.services.\"user@\".serviceConfig = {",
+    "owner": "desktop-integration"
+  },
+  "modules/nixos/desktop.nix::(toolPkgs.blender.override { cudaSupport = true; })": {
+    "source": "modules/nixos/desktop.nix",
+    "type": "declaration",
+    "anchor": "(toolPkgs.blender.override { cudaSupport = true; })",
     "owner": "desktop-integration"
   },
   "modules/nixos/desktop.nix::(plex-desktop.override {": {
@@ -2782,6 +2858,11 @@
   },
   "nvim/lua/config/options.lua": {
     "source": "nvim/lua/config/options.lua",
+    "type": "source",
+    "owner": "neovim"
+  },
+  "nvim/lua/config/plugin_pins.lua": {
+    "source": "nvim/lua/config/plugin_pins.lua",
     "type": "source",
     "owner": "neovim"
   },
@@ -3436,6 +3517,17 @@
     "anchor": "writeShellScriptBin \"battlenet-force-close\" ''",
     "owner": "battlenet"
   },
+  "packages/battlenet-ge-proton.nix": {
+    "source": "packages/battlenet-ge-proton.nix",
+    "type": "source",
+    "owner": "battlenet"
+  },
+  "packages/battlenet-ge-proton.nix::url = \"https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${pin.version}/${pin.version}-x86_64.tar.gz\";": {
+    "source": "packages/battlenet-ge-proton.nix",
+    "type": "declaration",
+    "anchor": "url = \"https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${pin.version}/${pin.version}-x86_64.tar.gz\";",
+    "owner": "battlenet"
+  },
   "packages/battlenet-proton.nix": {
     "source": "packages/battlenet-proton.nix",
     "type": "source",
@@ -3502,6 +3594,23 @@
     "type": "declaration",
     "anchor": "makeWrapper \"$out/lib/chatgpt/ChatGPT\" \"$out/bin/chatgpt\" \\",
     "owner": "chatgpt-desktop"
+  },
+  "packages/cloudflared.nix": {
+    "source": "packages/cloudflared.nix",
+    "type": "source",
+    "owner": "bumblebee-resume"
+  },
+  "packages/cloudflared.nix::version = \"<native value>\";": {
+    "source": "packages/cloudflared.nix",
+    "type": "declaration",
+    "anchor": "version = \"<native value>\";",
+    "owner": "bumblebee-resume"
+  },
+  "packages/cloudflared.nix::url = \"https://github.com/cloudflare/cloudflared/releases/download/${finalAttrs.version}/cloudflared-linux-amd64\";": {
+    "source": "packages/cloudflared.nix",
+    "type": "declaration",
+    "anchor": "url = \"https://github.com/cloudflare/cloudflared/releases/download/${finalAttrs.version}/cloudflared-linux-amd64\";",
+    "owner": "bumblebee-resume"
   },
   "packages/codex.nix": {
     "source": "packages/codex.nix",
@@ -3634,6 +3743,29 @@
     "anchor": "rev = \"<native value>\";",
     "owner": "obs"
   },
+  "packages/unreal-engine.nix": {
+    "source": "packages/unreal-engine.nix",
+    "type": "source",
+    "owner": "unreal-engine"
+  },
+  "packages/unreal-engine.nix::name = \"unreal-engine-runtime\";": {
+    "source": "packages/unreal-engine.nix",
+    "type": "declaration",
+    "anchor": "name = \"unreal-engine-runtime\";",
+    "owner": "unreal-engine"
+  },
+  "packages/unreal-engine.nix::pkgs.writeShellApplication {": {
+    "source": "packages/unreal-engine.nix",
+    "type": "declaration",
+    "anchor": "pkgs.writeShellApplication {",
+    "owner": "unreal-engine"
+  },
+  "packages/unreal-engine.nix::name = \"unreal-engine\";": {
+    "source": "packages/unreal-engine.nix",
+    "type": "declaration",
+    "anchor": "name = \"unreal-engine\";",
+    "owner": "unreal-engine"
+  },
   "packages/wine-display-sync.nix": {
     "source": "packages/wine-display-sync.nix",
     "type": "source",
@@ -3730,6 +3862,16 @@
     "type": "source",
     "owner": "desktop-compositors"
   },
+  "patches/niri-adaptive-upstream.patch": {
+    "source": "patches/niri-adaptive-upstream.patch",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
+  "patches/niri-experimental-hdr.patch": {
+    "source": "patches/niri-experimental-hdr.patch",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
   "patches/niri-floating-above-fullscreen.patch": {
     "source": "patches/niri-floating-above-fullscreen.patch",
     "type": "source",
@@ -3737,6 +3879,11 @@
   },
   "patches/niri-virtual-presentation-feedback.patch": {
     "source": "patches/niri-virtual-presentation-feedback.patch",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
+  "patches/niri-window-rule-ignore-pointer.patch": {
+    "source": "patches/niri-window-rule-ignore-pointer.patch",
     "type": "source",
     "owner": "desktop-compositors"
   },
@@ -3770,8 +3917,18 @@
     "type": "source",
     "owner": "desktop-compositors"
   },
+  "patches/smithay-experimental-hdr.patch": {
+    "source": "patches/smithay-experimental-hdr.patch",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
   "patches/sunshine-linux-kms-connector-and-stream-hook.patch": {
     "source": "patches/sunshine-linux-kms-connector-and-stream-hook.patch",
+    "type": "source",
+    "owner": "sunshine"
+  },
+  "patches/sunshine-niri-hdr-capture.patch": {
+    "source": "patches/sunshine-niri-hdr-capture.patch",
     "type": "source",
     "owner": "sunshine"
   },
@@ -3814,6 +3971,11 @@
     "source": "patches/xwayland-satellite-stable-primary.patch",
     "type": "source",
     "owner": "xwayland-display"
+  },
+  "pins/battlenet-ge-proton.json": {
+    "source": "pins/battlenet-ge-proton.json",
+    "type": "source",
+    "owner": "battlenet"
   },
   "pins/battlenet-proton.json": {
     "source": "pins/battlenet-proton.json",
@@ -4295,6 +4457,11 @@
     "type": "source",
     "owner": "codex-handoff"
   },
+  "scripts/nixos/steam-display-scale.mjs": {
+    "source": "scripts/nixos/steam-display-scale.mjs",
+    "type": "source",
+    "owner": "steam-health"
+  },
   "scripts/nixos/sunshine-display-policy.py": {
     "source": "scripts/nixos/sunshine-display-policy.py",
     "type": "source",
@@ -4325,6 +4492,11 @@
     "type": "entrypoint",
     "anchor": "if ! launchctl bootstrap \"$service_target\" /System/Library/LaunchAgents/com.openssh.ssh-agent.plist >/dev/null 2>&1; then",
     "owner": "mac-managed"
+  },
+  "scripts/unreal/engine.py": {
+    "source": "scripts/unreal/engine.py",
+    "type": "source",
+    "owner": "unreal-engine"
   },
   "scripts/updates/releases.py": {
     "source": "scripts/updates/releases.py",
@@ -4720,161 +4892,5 @@
     "source": "wezterm-shell-integration.sh",
     "type": "source",
     "owner": "terminal"
-  },
-  "flake.nix::ap = workstation.systemd.services.hostapd;": {
-    "source": "flake.nix",
-    "type": "declaration",
-    "anchor": "ap = workstation.systemd.services.hostapd;",
-    "owner": "native-manifests"
-  },
-  "nvim/lua/config/plugin_pins.lua": {
-    "source": "nvim/lua/config/plugin_pins.lua",
-    "type": "source",
-    "owner": "neovim"
-  },
-  "modules/home/gaming.nix::name = \"steam-display-scale\";": {
-    "source": "modules/home/gaming.nix",
-    "owner": "gaming-launchers",
-    "anchor": "name = \"steam-display-scale\";",
-    "type": "declaration"
-  },
-  "modules/home/gaming.nix::steamDisplayScale = pkgs.writeShellApplication {": {
-    "source": "modules/home/gaming.nix",
-    "owner": "gaming-launchers",
-    "anchor": "steamDisplayScale = pkgs.writeShellApplication {",
-    "type": "declaration"
-  },
-  "modules/home/gaming.nix::systemd.user.services.steam-display-scale = {": {
-    "source": "modules/home/gaming.nix",
-    "owner": "gaming-launchers",
-    "anchor": "systemd.user.services.steam-display-scale = {",
-    "type": "declaration"
-  },
-  "modules/home/unreal-engine.nix": {
-    "source": "modules/home/unreal-engine.nix",
-    "type": "source",
-    "owner": "unreal-engine"
-  },
-  "modules/home/unreal-engine.nix::name = \"Unreal Engine\";": {
-    "source": "modules/home/unreal-engine.nix",
-    "type": "declaration",
-    "anchor": "name = \"Unreal Engine\";",
-    "owner": "unreal-engine"
-  },
-  "modules/home/unreal-engine.nix::xdg.desktopEntries.unreal-engine = {": {
-    "source": "modules/home/unreal-engine.nix",
-    "type": "declaration",
-    "anchor": "xdg.desktopEntries.unreal-engine = {",
-    "owner": "unreal-engine"
-  },
-  "packages/cloudflared.nix": {
-    "source": "packages/cloudflared.nix",
-    "type": "source",
-    "owner": "bumblebee-resume"
-  },
-  "packages/cloudflared.nix::url = \"https://github.com/cloudflare/cloudflared/releases/download/${finalAttrs.version}/cloudflared-linux-amd64\";": {
-    "source": "packages/cloudflared.nix",
-    "type": "declaration",
-    "anchor": "url = \"https://github.com/cloudflare/cloudflared/releases/download/${finalAttrs.version}/cloudflared-linux-amd64\";",
-    "owner": "bumblebee-resume"
-  },
-  "packages/cloudflared.nix::version = \"<native value>\";": {
-    "source": "packages/cloudflared.nix",
-    "type": "declaration",
-    "anchor": "version = \"<native value>\";",
-    "owner": "bumblebee-resume"
-  },
-  "packages/unreal-engine.nix": {
-    "source": "packages/unreal-engine.nix",
-    "type": "source",
-    "owner": "unreal-engine"
-  },
-  "packages/unreal-engine.nix::name = \"unreal-engine\";": {
-    "source": "packages/unreal-engine.nix",
-    "type": "declaration",
-    "anchor": "name = \"unreal-engine\";",
-    "owner": "unreal-engine"
-  },
-  "packages/unreal-engine.nix::name = \"unreal-engine-runtime\";": {
-    "source": "packages/unreal-engine.nix",
-    "type": "declaration",
-    "anchor": "name = \"unreal-engine-runtime\";",
-    "owner": "unreal-engine"
-  },
-  "packages/unreal-engine.nix::pkgs.writeShellApplication {": {
-    "source": "packages/unreal-engine.nix",
-    "type": "declaration",
-    "anchor": "pkgs.writeShellApplication {",
-    "owner": "unreal-engine"
-  },
-  "scripts/nixos/steam-display-scale.mjs": {
-    "source": "scripts/nixos/steam-display-scale.mjs",
-    "owner": "steam-health",
-    "type": "source"
-  },
-  "scripts/unreal/engine.py": {
-    "source": "scripts/unreal/engine.py",
-    "type": "source",
-    "owner": "unreal-engine"
-  },
-  "modules/nixos/desktop.nix::(toolPkgs.blender.override { cudaSupport = true; })": {
-    "source": "modules/nixos/desktop.nix",
-    "type": "declaration",
-    "anchor": "(toolPkgs.blender.override { cudaSupport = true; })",
-    "owner": "desktop-integration"
-  },
-  "patches/niri-window-rule-ignore-pointer.patch": {
-    "source": "patches/niri-window-rule-ignore-pointer.patch",
-    "type": "source",
-    "owner": "desktop-compositors"
-  },
-  "lib/niri-hdr-source.nix": {
-    "source": "lib/niri-hdr-source.nix",
-    "type": "source",
-    "owner": "desktop-compositors"
-  },
-  "lib/niri-hdr-source.nix::name = \"niri-experimental-hdr-source\";": {
-    "source": "lib/niri-hdr-source.nix",
-    "type": "declaration",
-    "anchor": "name = \"niri-experimental-hdr-source\";",
-    "owner": "desktop-compositors"
-  },
-  "lib/niri-hdr-source.nix::name = \"smithay-experimental-hdr-source\";": {
-    "source": "lib/niri-hdr-source.nix",
-    "type": "declaration",
-    "anchor": "name = \"smithay-experimental-hdr-source\";",
-    "owner": "desktop-compositors"
-  },
-  "lib/niri-hdr-source.nix::rev = \"<native value>\";": {
-    "source": "lib/niri-hdr-source.nix",
-    "type": "declaration",
-    "anchor": "rev = \"<native value>\";",
-    "owner": "desktop-compositors"
-  },
-  "patches/niri-adaptive-upstream.patch": {
-    "source": "patches/niri-adaptive-upstream.patch",
-    "type": "source",
-    "owner": "desktop-compositors"
-  },
-  "patches/niri-experimental-hdr.patch": {
-    "source": "patches/niri-experimental-hdr.patch",
-    "type": "source",
-    "owner": "desktop-compositors"
-  },
-  "patches/smithay-experimental-hdr.patch": {
-    "source": "patches/smithay-experimental-hdr.patch",
-    "type": "source",
-    "owner": "desktop-compositors"
-  },
-  "patches/sunshine-niri-hdr-capture.patch": {
-    "source": "patches/sunshine-niri-hdr-capture.patch",
-    "type": "source",
-    "owner": "sunshine"
-  },
-  "modules/nixos/desktop.nix::postPatch =": {
-    "source": "modules/nixos/desktop.nix",
-    "type": "declaration",
-    "anchor": "postPatch =",
-    "owner": "desktop-integration"
   }
 }
