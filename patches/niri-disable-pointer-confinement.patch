@@ -1,0 +1,380 @@
+diff --git a/niri-config/src/input.rs b/niri-config/src/input.rs
+--- a/niri-config/src/input.rs
++++ b/niri-config/src/input.rs
+@@ -24,6 +24,7 @@
+     pub tablet: Tablet,
+     pub touch: Touch,
+     pub disable_power_key_handling: bool,
++    pub disable_pointer_confinement: bool,
+     pub warp_mouse_to_focus: Option<WarpMouseToFocus>,
+     pub focus_follows_mouse: Option<FocusFollowsMouse>,
+     pub workspace_auto_back_and_forth: bool,
+@@ -49,6 +50,8 @@
+     pub touch: Option<Touch>,
+     #[knuffel(child)]
+     pub disable_power_key_handling: Option<Flag>,
++    #[knuffel(child)]
++    pub disable_pointer_confinement: Option<Flag>,
+     #[knuffel(child)]
+     pub warp_mouse_to_focus: Option<WarpMouseToFocus>,
+     #[knuffel(child)]
+@@ -67,6 +70,7 @@
+             (self, part),
+             keyboard,
+             disable_power_key_handling,
++            disable_pointer_confinement,
+             workspace_auto_back_and_forth,
+         );
+
+@@ -593,6 +597,24 @@
+             .map_err(miette::Report::new)
+             .unwrap();
+         Input::from_part(&part)
++    }
++
++    #[test]
++    fn disable_pointer_confinement_defaults_off_and_merges() {
++        let default = crate::Config::parse_mem("").unwrap();
++        assert!(!default.input.disable_pointer_confinement);
++        let enabled = crate::Config::parse_mem("input { disable-pointer-confinement; }").unwrap();
++        assert!(enabled.input.disable_pointer_confinement);
++
++        // Includes merge separate input parts; omitted flags must preserve earlier values.
++        let mut input = do_parse("focus-follows-mouse");
++        let part: InputPart = knuffel::parse("policy.kdl", "disable-pointer-confinement").unwrap();
++        input.merge_with(&part);
++        let part: InputPart = knuffel::parse("other.kdl", "workspace-auto-back-and-forth").unwrap();
++        input.merge_with(&part);
++        assert!(input.disable_pointer_confinement);
++        assert!(input.focus_follows_mouse.is_some());
++        assert!(input.workspace_auto_back_and_forth);
+     }
+
+     #[test]
+diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
+--- a/niri-config/src/lib.rs
++++ b/niri-config/src/lib.rs
+@@ -1657,6 +1657,7 @@
+                     ),
+                 },
+                 disable_power_key_handling: true,
++                disable_pointer_confinement: false,
+                 warp_mouse_to_focus: Some(
+                     WarpMouseToFocus {
+                         mode: None,
+diff --git a/src/niri.rs b/src/niri.rs
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -93,7 +93,9 @@
+     KeyboardShortcutsInhibitState, KeyboardShortcutsInhibitor,
+ };
+ use smithay::wayland::output::OutputManagerState;
+-use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraintsState};
++use smithay::wayland::pointer_constraints::{
++    with_pointer_constraint, PointerConstraint, PointerConstraintsState,
++};
+ use smithay::wayland::pointer_gestures::PointerGesturesState;
+ use smithay::wayland::presentation::PresentationState;
+ use smithay::wayland::relative_pointer::RelativePointerManagerState;
+@@ -1895,6 +1897,9 @@
+             libinput_config_changed = true;
+         }
+
++        let pointer_confinement_policy_changed = config.input.disable_pointer_confinement
++            != old_config.input.disable_pointer_confinement;
++
+         let ignored_nodes_changed =
+             config.debug.ignored_drm_devices != old_config.debug.ignored_drm_devices;
+
+@@ -2007,6 +2012,12 @@
+
+         // Release the borrow.
+         drop(old_config);
++
++        // Release existing confinement immediately when the policy changes, and allow
++        // persistent constraints to reactivate when confinement is enabled again.
++        if pointer_confinement_policy_changed {
++            self.niri.maybe_activate_pointer_constraint();
++        }
+
+         // Now with a &mut self we can reload the xkb config.
+         if reload_xkb {
+@@ -7596,23 +7607,36 @@
+         output_state.lock_surface = Some(surface);
+     }
+
+-    /// Activates the pointer constraint if necessary according to the current pointer contents.
++    /// Updates pointer constraint activation according to config and current pointer contents.
+     ///
+     /// Make sure the pointer location and contents are up to date before calling this.
+     pub fn maybe_activate_pointer_constraint(&self) {
+-        let Some((surface, surface_loc)) = &self.pointer_contents.surface else {
++        let pointer = self.seat.get_pointer().unwrap();
++        let Some(surface) = pointer.current_focus() else {
+             return;
+         };
+
+-        let pointer = self.seat.get_pointer().unwrap();
+-        if Some(surface) != pointer.current_focus().as_ref() {
+-            return;
+-        }
+-
+-        with_pointer_constraint(surface, &pointer, |constraint| {
++        with_pointer_constraint(&surface, &pointer, |constraint| {
+             let Some(constraint) = constraint else { return };
+
++            // Use the actual pointer focus so config reload also releases confinement
++            // when a click grab keeps focus on a surface that moved away from the cursor.
++            // Locked pointers still provide relative camera motion without moving the cursor.
++            if self.config.borrow().input.disable_pointer_confinement
++                && matches!(&*constraint, PointerConstraint::Confined(_))
++            {
++                constraint.deactivate();
++                return;
++            }
++
+             if constraint.is_active() {
++                return;
++            }
++
++            let Some((surface_under_pointer, surface_loc)) = &self.pointer_contents.surface else {
++                return;
++            };
++            if surface != *surface_under_pointer {
+                 return;
+             }
+
+diff --git a/src/tests/pointer_constraints.rs b/src/tests/pointer_constraints.rs
+--- a/src/tests/pointer_constraints.rs
++++ b/src/tests/pointer_constraints.rs
+@@ -90,7 +90,7 @@
+ }
+
+ impl Scene {
+-    fn new(fullscreen: bool, focus_follows_mouse: bool) -> Self {
++    fn config(focus_follows_mouse: bool, disable_confinement: bool) -> Config {
+         let mut config = Config::parse_mem(
+             r#"
+             layout {
+@@ -108,7 +108,16 @@
+                 max_scroll_amount: None,
+             });
+         }
+-        let mut f = Fixture::with_config(config);
++        config.input.disable_pointer_confinement = disable_confinement;
++        config
++    }
++
++    fn new(fullscreen: bool, focus_follows_mouse: bool) -> Self {
++        Self::with_policy(fullscreen, focus_follows_mouse, false)
++    }
++
++    fn with_policy(fullscreen: bool, focus_follows_mouse: bool, disable_confinement: bool) -> Self {
++        let mut f = Fixture::with_config(Self::config(focus_follows_mouse, disable_confinement));
+         f.add_output(1, (800, 600));
+         let client = f.add_client();
+
+@@ -196,6 +205,21 @@
+         scene
+     }
+
++    fn reload_policy(&mut self, disable_confinement: bool) {
++        let focus_follows_mouse = self
++            .fixture
++            .niri()
++            .config
++            .borrow()
++            .input
++            .focus_follows_mouse
++            .is_some();
++        self.fixture
++            .niri_state()
++            .reload_config(Ok(Self::config(focus_follows_mouse, disable_confinement)));
++        self.fixture.double_roundtrip(self.client);
++    }
++
+     fn assert_position(&self, expected: (f64, f64)) {
+         let pointer = self
+             .fixture
+@@ -236,21 +260,30 @@
+     }
+
+     fn confine(&mut self, region: Option<&WlRegion>) -> (ZwpConfinedPointerV1, Arc<AtomicBool>) {
++        let (constraint, active) = self.request_confine(region, Lifetime::Persistent);
++        assert!(
++            active.load(Ordering::Relaxed),
++            "test must start with active confinement"
++        );
++        (constraint, active)
++    }
++
++    fn request_confine(
++        &mut self,
++        region: Option<&WlRegion>,
++        lifetime: Lifetime,
++    ) -> (ZwpConfinedPointerV1, Arc<AtomicBool>) {
+         let active = Arc::new(AtomicBool::new(false));
+         let state = &self.fixture.client(self.client).state;
+         let constraint = state.pointer_constraints.as_ref().unwrap().confine_pointer(
+             &self.game_surface,
+             &self.pointer,
+             region,
+-            Lifetime::Persistent,
++            lifetime,
+             &state.qh,
+             active.clone(),
+         );
+         self.fixture.double_roundtrip(self.client);
+-        assert!(
+-            active.load(Ordering::Relaxed),
+-            "test must start with active confinement"
+-        );
+         (constraint, active)
+     }
+
+@@ -340,3 +373,145 @@
+     assert!(active.load(Ordering::Relaxed));
+     assert_eq!(*scene.relative_motions.lock().unwrap(), [(150., 0.)]);
+ }
++
++#[test]
++fn disabled_confinement_allows_game_exit_and_overlay_entry() {
++    for fullscreen in [false, true] {
++        for focus_follows_mouse in [false, true] {
++            let mut scene = Scene::with_policy(fullscreen, focus_follows_mouse, true);
++            // A region that normally prevents reaching the overlay must also be ignored.
++            let region = scene.region(0, 0, if fullscreen { 225 } else { 125 }, 600);
++            let (_constraint, active) = scene.request_confine(Some(&region), Lifetime::Persistent);
++            assert!(!active.load(Ordering::Relaxed));
++            scene.motion(150., 0.);
++            scene.assert_position((300., 200.));
++            scene.assert_pointer_focus(&scene.overlay);
++            scene.motion(-150., 0.);
++            scene.assert_pointer_focus(&scene.game);
++            if !fullscreen {
++                scene.motion(-100., 0.);
++                scene.assert_position((50., 200.));
++                assert!(scene
++                    .fixture
++                    .niri()
++                    .seat
++                    .get_pointer()
++                    .unwrap()
++                    .current_focus()
++                    .is_none());
++            }
++            assert!(!active.load(Ordering::Relaxed));
++        }
++    }
++}
++
++#[test]
++fn disabled_confinement_allows_leaving_partially_visible_game() {
++    let mut scene = Scene::with_policy(false, true, true);
++    scene.fixture.niri().layout.move_floating_window(
++        Some(&scene.game),
++        PositionChange::SetFixed(-100.),
++        PositionChange::SetFixed(100.),
++        false,
++    );
++    scene.fixture.niri_complete_animations();
++    scene.fixture.double_roundtrip(scene.client);
++    scene.assert_pointer_focus(&scene.game);
++    let (_constraint, active) = scene.request_confine(None, Lifetime::Persistent);
++    scene.motion(400., 0.);
++    scene.assert_position((550., 200.));
++    assert!(!active.load(Ordering::Relaxed));
++}
++
++#[test]
++fn confinement_policy_reload_preserves_constraint_lifetimes() {
++    for lifetime in [Lifetime::Persistent, Lifetime::Oneshot] {
++        let mut scene = Scene::with_policy(false, false, true);
++        let (_constraint, active) = scene.request_confine(None, lifetime);
++        assert!(!active.load(Ordering::Relaxed));
++
++        // A request denied by policy has never activated, even if it is one-shot.
++        scene.reload_policy(false);
++        assert!(active.load(Ordering::Relaxed));
++        scene.motion(-100., 0.);
++        scene.assert_position((150., 200.));
++
++        // Reload must send unconfined immediately, before any pointer motion.
++        scene.reload_policy(true);
++        assert!(!active.load(Ordering::Relaxed));
++        scene.motion(-100., 0.);
++        scene.assert_position((50., 200.));
++        scene.motion(100., 0.);
++        scene.assert_pointer_focus(&scene.game);
++        assert!(!active.load(Ordering::Relaxed));
++
++        // Persistent requests survive deactivation; one-shot requests are exhausted.
++        scene.reload_policy(false);
++        assert_eq!(
++            active.load(Ordering::Relaxed),
++            lifetime == Lifetime::Persistent
++        );
++        scene.motion(-100., 0.);
++        scene.assert_position(if lifetime == Lifetime::Persistent {
++            (150., 200.)
++        } else {
++            (50., 200.)
++        });
++    }
++}
++
++#[test]
++fn disabled_confinement_preserves_locked_camera_motion_across_reload() {
++    let mut scene = Scene::with_policy(true, true, true);
++    let active = Arc::new(AtomicBool::new(false));
++    let state = &scene.fixture.client(scene.client).state;
++    let _constraint = state.pointer_constraints.as_ref().unwrap().lock_pointer(
++        &scene.game_surface,
++        &scene.pointer,
++        None,
++        Lifetime::Persistent,
++        &state.qh,
++        active.clone(),
++    );
++    scene.fixture.double_roundtrip(scene.client);
++    assert!(active.load(Ordering::Relaxed));
++    for disable_confinement in [true, false, true] {
++        scene.reload_policy(disable_confinement);
++        assert!(active.load(Ordering::Relaxed));
++        scene.motion(150., 0.);
++        scene.assert_position((150., 200.));
++        scene.assert_pointer_focus(&scene.game);
++    }
++    assert_eq!(*scene.relative_motions.lock().unwrap(), [(150., 0.); 3]);
++}
++
++#[test]
++fn confinement_reload_releases_click_grab_after_window_moves() {
++    let mut scene = Scene::new(false, false);
++    let (_constraint, active) = scene.confine(None);
++    let pointer = scene.fixture.client(scene.client).state.virtual_pointer();
++    pointer.button(
++        0,
++        0x110,
++        wayland_client::protocol::wl_pointer::ButtonState::Pressed,
++    );
++    pointer.frame();
++    scene.fixture.double_roundtrip(scene.client);
++
++    // A button grab retains pointer focus as the window moves away from the cursor.
++    scene.fixture.niri().layout.move_floating_window(
++        Some(&scene.game),
++        PositionChange::SetFixed(400.),
++        PositionChange::SetFixed(100.),
++        false,
++    );
++    scene.fixture.niri_complete_animations();
++    scene.fixture.double_roundtrip(scene.client);
++    scene.assert_pointer_focus(&scene.game);
++    assert!(scene.fixture.niri().pointer_contents.surface.is_none());
++    assert!(active.load(Ordering::Relaxed));
++
++    scene.reload_policy(true);
++    assert!(!active.load(Ordering::Relaxed));
++    scene.assert_pointer_focus(&scene.game);
++}

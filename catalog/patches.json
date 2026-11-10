@@ -304,6 +304,35 @@
     "review_surfaces": []
   },
   {
+    "id": "patch-niri-disable-pointer-confinement",
+    "owner": "desktop-compositors",
+    "kind": "local",
+    "source": "patches/niri-disable-pointer-confinement.patch",
+    "source_paths": [
+      "patches/niri-disable-pointer-confinement.patch",
+      "modules/nixos/compositors.nix",
+      "modules/home/compositors.nix",
+      "hosts/tracer/default.nix"
+    ],
+    "reason": "Allow opting out of visible-cursor confinement globally, including partially visible games, while retaining deliberate locked-pointer camera controls. Tracer enables the policy.",
+    "upstream": {
+      "url": "https://github.com/niri-wm/niri",
+      "tracking": "manual",
+      "issue": "https://github.com/niri-wm/niri/issues/4121"
+    },
+    "removal": {
+      "target": "A selected upstream Niri source with an equivalent user-controlled confinement policy, distinct from pointer locks. Focus-lifecycle fixes alone do not remove confinement while a game is focused.",
+      "regression": "Run the pointer-constraint protocol tests with the policy enabled and disabled. Verify escape across surface and region boundaries, floating overlay entry, config reload release and reactivation, one-shot lifetimes, and unchanged locked relative motion. Verify free visible-cursor movement and right-button camera controls in live WoW after a guarded compositor handoff.",
+      "requires_live": true
+    },
+    "classification": "unreviewed",
+    "review_state": "unknown",
+    "enabled": "Selected for adaptive Niri builds including experimental HDR; configuration enabled on Tracer only.",
+    "last_reviewed": null,
+    "evidence": "GE-Proton11-12 can request automatic fullscreen confinement even when GrabFullscreen is false. Ten headless pointer protocol regressions and all configuration tests pass; patch applies to HDR and adaptive SDR sources. Live WoW camera and cursor acceptance still requires a compositor handoff.",
+    "review_surfaces": []
+  },
+  {
     "id": "patch-niri-pointer-confinement-overlays",
     "owner": "desktop-compositors",
     "kind": "local",

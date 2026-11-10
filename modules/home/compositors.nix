@@ -660,6 +660,12 @@ in
       description = "Stable DRM render-device path for Niri; null uses automatic GPU selection.";
     };
 
+    niriDisablePointerConfinement = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Let the visible cursor leave application confinement regions while preserving camera pointer locks. Requires the adaptive Niri package.";
+    };
+
     outputs = lib.mkOption {
       default = { };
       description = "Portable output policy rendered into each compositor configuration.";
@@ -1026,6 +1032,15 @@ in
       // Every compositor Mod binding also accepts Alt. Explicit Super chords
       // keep their literal modifiers so multi-modifier bindings remain unique.
       ${niriConfigWithAltAliases}
+
+      ${lib.optionalString cfg.niriDisablePointerConfinement ''
+        // Keep the visible cursor free to enter other apps, including overlays.
+        include ${builtins.toJSON (
+          pkgs.writeText "niri-pointer-policy.kdl" ''
+            input { disable-pointer-confinement; }
+          ''
+        )}
+      ''}
     '';
 
     wayland.windowManager.mango = {

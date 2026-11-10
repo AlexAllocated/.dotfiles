@@ -374,6 +374,7 @@ in
             };
           };
           compositors.niriRenderDrmDevice = "/dev/dri/nvidia-render";
+          compositors.niriDisablePointerConfinement = true;
           compositors.outputs = {
             "LG Electronics LG ULTRAGEAR 101NTCZMT555" = {
               mode = "3440x1440@160";

@@ -3872,6 +3872,11 @@
     "type": "source",
     "owner": "desktop-compositors"
   },
+  "patches/niri-disable-pointer-confinement.patch": {
+    "source": "patches/niri-disable-pointer-confinement.patch",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
   "patches/niri-floating-above-fullscreen.patch": {
     "source": "patches/niri-floating-above-fullscreen.patch",
     "type": "source",

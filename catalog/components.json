@@ -1035,7 +1035,8 @@
       "patches/niri-adaptive-upstream.patch",
       "patches/niri-experimental-hdr.patch",
       "patches/smithay-experimental-hdr.patch",
-      "patches/niri-pointer-confinement-overlays.patch"
+      "patches/niri-pointer-confinement-overlays.patch",
+      "patches/niri-disable-pointer-confinement.patch"
     ],
     "owns": [
       "modules/home/compositors.nix",
@@ -1057,7 +1058,8 @@
       "patches/niri-adaptive-upstream.patch",
       "patches/niri-experimental-hdr.patch",
       "patches/smithay-experimental-hdr.patch",
-      "patches/niri-pointer-confinement-overlays.patch"
+      "patches/niri-pointer-confinement-overlays.patch",
+      "patches/niri-disable-pointer-confinement.patch"
     ],
     "commands": [
       "desktop-switch",
@@ -1072,13 +1074,14 @@
     ],
     "effects": [
       "Niri excludes the Wine tray helper from pointer hit testing while leaving normal floating windows interactive above fullscreen games.",
-      "Adaptive Niri lets a confined game cursor enter overlapping windows while retaining surface boundaries, explicit confinement regions and camera pointer locks."
+      "Adaptive Niri lets a confined game cursor enter overlapping windows while retaining surface boundaries, explicit confinement regions and camera pointer locks.",
+      "Tracer disables visible-cursor confinement globally so games cannot trap the cursor, while intentional locked-pointer camera movement remains available."
     ],
     "state_locations": [],
     "installed_locations": [],
     "disable": "Remove or disable this component in modules/home/compositors.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Build both compositor packages; verify session switching, portals, tray icons, fullscreen/floating input, output scaling and screen sharing on the actual desktop. Verify Noctalia CPU/GPU temperatures remain visible with visualization = none and show_value = true, plugin auto-updates remain disabled with auto_update = none, and config validation reports no migration warnings. Verify the mapped Wine tray helper never takes mouse focus or interrupts confined game pointer motion, while ordinary floating windows remain clickable. Verify a native Wayland game cursor can enter and drag an overlapping video window, remains confined at the game boundary, and still supports locked camera movement.",
+      "procedure": "Build both compositor packages; verify session switching, portals, tray icons, fullscreen/floating input, output scaling and screen sharing on the actual desktop. Verify Noctalia CPU/GPU temperatures remain visible with visualization = none and show_value = true, plugin auto-updates remain disabled with auto_update = none, and config validation reports no migration warnings. Verify the mapped Wine tray helper never takes mouse focus or interrupts confined game pointer motion, while ordinary floating windows remain clickable. Verify a native Wayland game cursor can enter and drag an overlapping video window, can leave the game boundary when disable-pointer-confinement is enabled, and still supports locked camera movement. Test partially visible games and floating windows, and confirm that reloading the policy releases active confinement. Package activation alone is not proof that the running compositor changed.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },

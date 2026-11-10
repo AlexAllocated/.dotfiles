@@ -57,6 +57,9 @@ let
       ++ lib.optionals (config.dotfiles.desktop.sunshine.mode == "adaptive") [
         # Confine to the game's input region without making overlays barriers.
         ../../patches/niri-pointer-confinement-overlays.patch
+        # Let the user disable visible-cursor confinement independently of
+        # intentional pointer locks used for camera movement.
+        ../../patches/niri-disable-pointer-confinement.patch
       ];
     postCheck =
       (oldAttrs.postCheck or "")
