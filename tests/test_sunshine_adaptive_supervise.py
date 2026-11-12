@@ -112,6 +112,33 @@ class AdaptiveSupervisorTests(unittest.TestCase):
         self.assertEqual(self.socket_path.stat().st_ino, inode)
         self.assertTrue(self.terminated.exists())
 
+    def test_manager_reload_keeps_child_in_the_same_session(self):
+        process = self.launch()
+        child_pid = self.ready.read_text()
+        self.manager.write_text(f"ActiveState=reloading\nInvocationID={MANAGER}\n")
+        # Remain alive past the supervisor's two-second identity check.
+        with self.assertRaises(subprocess.TimeoutExpired):
+            process.wait(timeout=3)
+        self.assertEqual(self.ready.read_text(), child_pid)
+        self.assertTrue(Path("/proc", child_pid).exists())
+        self.assertFalse(self.terminated.exists())
+        process.terminate()
+        self.assert_finished(process, 0)
+
+    def test_reloading_manager_can_start_child(self):
+        self.manager.write_text(f"ActiveState=reloading\nInvocationID={MANAGER}\n")
+        process = self.launch("exit")
+        self.assert_finished(process, 23)
+
+    def test_unavailable_manager_identity_does_not_start_child(self):
+        for state, identity in (("inactive", MANAGER), ("failed", MANAGER),
+                                ("active", ""), ("reloading", "")):
+            with self.subTest(state=state, identity=identity):
+                self.manager.write_text(f"ActiveState={state}\nInvocationID={identity}\n")
+                process = self.launch(wait_ready=False)
+                self.assert_finished(process, 75)
+                self.assertFalse(self.ready.exists())
+
     def test_manager_read_timeout_releases_child(self):
         process = self.launch()
         self.manager.write_text("hang")

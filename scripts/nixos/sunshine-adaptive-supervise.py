@@ -27,7 +27,10 @@ def session_identity(socket):
         raise SessionUnavailable(f"cannot read graphical session identity: {error}") from error
     properties = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
     invocation = properties.get("InvocationID", "")
-    if properties.get("ActiveState") != "active" or not invocation:
+    # A NixOS switch reloads the live user manager without replacing its
+    # graphical session. Its InvocationID and the compositor socket still
+    # identify the same session while the unit reports "reloading".
+    if properties.get("ActiveState") not in {"active", "reloading"} or not invocation:
         raise SessionUnavailable("graphical user manager is no longer active")
     # A dead compositor can leave its socket inode behind. Desktop switching
     # also recycles the user manager, whose InvocationID cannot survive relogin.

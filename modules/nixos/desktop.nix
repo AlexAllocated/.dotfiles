@@ -2044,6 +2044,9 @@ in
         ExecStart = lib.getExe (if sunshineAdaptive then sunshineAdaptiveLauncher else sunshineKmsLauncher);
         Restart = "always";
         RestartSec = 5;
+        # The adaptive supervisor requests a new session with EX_TEMPFAIL;
+        # this expected retry is not a failed stream-host service.
+        SuccessExitStatus = lib.optional sunshineAdaptive 75;
         # Sunshine's long-lived KMS backend can retain DRM descriptors across
         # repeated streams. Keep the soft limit well above systemd's 1024-file
         # default while retaining the existing hard ceiling.
