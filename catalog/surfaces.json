@@ -4931,5 +4931,17 @@
     "source": "scripts/nixos/sunshine-adaptive-supervise.py",
     "type": "source",
     "owner": "sunshine"
+  },
+  "modules/nixos/desktop.nix::slack = prev.slack.overrideAttrs (oldAttrs: {": {
+    "source": "modules/nixos/desktop.nix",
+    "type": "declaration",
+    "anchor": "slack = prev.slack.overrideAttrs (oldAttrs: {",
+    "owner": "desktop-integration"
+  },
+  "modules/nixos/desktop.nix::wrapProgram \"$out/bin/slack\" \\": {
+    "source": "modules/nixos/desktop.nix",
+    "type": "declaration",
+    "anchor": "wrapProgram \"$out/bin/slack\" \\",
+    "owner": "desktop-integration"
   }
 }

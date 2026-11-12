@@ -2312,5 +2312,33 @@
     "last_reviewed": "2026-11-11",
     "evidence": "Native WAYLAND_DEBUG trace reproduced wp_linux_drm_syncobj_surface_v1 error 4: explicit sync is used, but no acquire point is set. Per-app __NV_DISABLE_EXPLICIT_SYNC=1 prevents the crash with the GPU renderer enabled. Title-bar input handling is a separate Tao bug.",
     "review_surfaces": []
+  },
+  {
+    "id": "slack-keyring-backend",
+    "owner": "desktop-integration",
+    "kind": "inline",
+    "source": "modules/nixos/desktop.nix",
+    "source_paths": [
+      "modules/nixos/desktop.nix"
+    ],
+    "reason": "Avoid Slack startup blocking on unavailable KWallet after selecting Plasma; explicitly select the existing GNOME Libsecret backend and supply the dynamically loaded library in the Slack wrapper.",
+    "upstream": {
+      "url": "https://github.com/NixOS/nixpkgs/tree/nixpkgs-unstable/pkgs/by-name/sl/slack",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "A selected Slack package that reliably uses the existing encrypted keyring across desktop sessions without this wrapper.",
+      "regression": "Build and inspect Slack launchers, confirm libsecret is available and loaded in the real process, open the existing workspace on Plasma without a KWallet wait, and verify Slack URI arguments and normal Niri launches remain supported.",
+      "requires_live": true
+    },
+    "classification": "supported",
+    "review_state": "required",
+    "enabled": "Tracer workstation package overlay",
+    "last_reviewed": "2026-11-12",
+    "evidence": "Observed repeated KWallet D-Bus timeouts preventing Slack from opening. Existing GNOME default keyring is unlocked. Candidate wrapper explicitly selects Libsecret and includes its library; live and full-host activation checks are recorded separately.",
+    "review_surfaces": [
+      "modules/nixos/desktop.nix::slack = prev.slack.overrideAttrs (oldAttrs: {"
+    ]
   }
 ]

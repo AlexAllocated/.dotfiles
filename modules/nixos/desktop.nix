@@ -13,6 +13,15 @@ let
       # Explicit web-app arguments follow this default and may override it.
       commandLineArgs = "--password-store=gnome-libsecret";
     };
+    slack = prev.slack.overrideAttrs (oldAttrs: {
+      # Use the established GNOME keyring instead of prompting for KWallet.
+      # Electron loads libsecret dynamically, so it must be on Slack's path.
+      postFixup = (oldAttrs.postFixup or "") + ''
+        wrapProgram "$out/bin/slack" \
+          --add-flags "--password-store=gnome-libsecret" \
+          --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ prev.libsecret ]}
+      '';
+    });
     xwayland-satellite = prev.xwayland-satellite.overrideAttrs (oldAttrs: {
       # Preserve the native pixel size of fullscreen games on the 175% iPad
       # output; truncating the conversion makes Wine exit fullscreen.
