@@ -1118,12 +1118,18 @@ let
       export SUNSHINE_PHYSICAL_OUTPUTS=${lib.escapeShellArg (lib.concatStringsSep " " sunshineFallbackConnectors)}
       export SUNSHINE_PLASMA_HDR=${if config.dotfiles.compositors.plasmaHeadlessHdr then "1" else "0"}
       while true; do
+        manager_invocation="$(timeout --kill-after=1s 2s systemctl --system show \
+          "user@$(id -u).service" --property=InvocationID --value)" || manager_invocation=""
+        if [[ -z "$manager_invocation" ]]; then
+          sleep 2
+          continue
+        fi
         unset WAYLAND_DISPLAY NIRI_SOCKET DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
         while IFS= read -r entry; do
           case "$entry" in
             WAYLAND_DISPLAY=* | NIRI_SOCKET=* | DISPLAY=* | XDG_CURRENT_DESKTOP=* | XDG_SESSION_TYPE=*) export "''${entry?}" ;;
           esac
-        done < <(systemctl --user show-environment)
+        done < <(timeout --kill-after=1s 2s systemctl --user show-environment)
         policy=""
         capture=""
         socket="''${WAYLAND_DISPLAY:-}"
@@ -1158,19 +1164,8 @@ let
         printf '\nadapter_name = %s\n' "$render_node"
         printf '\noutput_name = %s\n' "$(<"$SUNSHINE_SELECTED_OUTPUT_FILE")"
       } >> "$runtime_config"
-      socket_identity="$(stat -Lc '%d:%i' "$socket")"
-      ${lib.getExe config.services.sunshine.package} "$runtime_config" &
-      child=$!
-      cleanup() { kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; }
-      trap cleanup EXIT
-      trap 'exit 0' TERM INT
-      while kill -0 "$child" 2>/dev/null; do
-        # A new compositor can reuse the same socket name. Its inode still
-        # changes, so never keep a capture connection from the previous session.
-        [[ -S "$socket" && "$(stat -Lc '%d:%i' "$socket" 2>/dev/null || true)" == "$socket_identity" ]] || exit 75
-        sleep 2
-      done
-      wait "$child"
+      exec ${pkgs.python3}/bin/python3 ${../../scripts/nixos/sunshine-adaptive-supervise.py} \
+        "$socket" "$manager_invocation" ${lib.getExe config.services.sunshine.package} "$runtime_config"
     '';
   };
   sunshineKmsLauncher = pkgs.writeShellApplication {

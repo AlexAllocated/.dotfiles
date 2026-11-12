@@ -541,6 +541,7 @@
                 python -m unittest discover -s ${self}/tests -p 'test_obs_migration.py'
                 python -m unittest discover -s ${self}/tests -p 'test_sunshine_display_policy.py'
                 python -m unittest discover -s ${self}/tests -p 'test_sunshine_plasma_display_policy.py'
+                python -m unittest discover -s ${self}/tests -p 'test_sunshine_adaptive_supervise.py'
                 touch "$out"
               '';
           home-module-api = mkModuleApiCheck pkgs pkgs.stdenv.hostPlatform.system;

@@ -54,6 +54,12 @@ desktop services across the boundary. Sunshine and the recovery web terminal
 are system services; the new launcher waits for Sunshine's previous seat session
 to release display resources before starting its compositor.
 
+Adaptive Sunshine follows both the Wayland socket and the current user-manager
+invocation. A stale socket left behind by the previous desktop cannot keep its
+capture process alive across a login change. The launcher gives its own Sunshine
+child five seconds to exit, then kills that child if shutdown is stuck waiting for
+the previous session's audio or display services.
+
 The dispatcher falls back to Niri + Noctalia after three short launches of the
 same other target within two minutes. A desktop that stays alive for 90 seconds
 is considered stable and its failure history is cleared.

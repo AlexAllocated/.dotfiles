@@ -1392,7 +1392,9 @@
       "tests/test_sunshine_plasma_display_policy.py",
       "patches/sunshine-kwin-headless-hdr.patch",
       "tests/sunshine-kwin.py",
-      "tests/runtime"
+      "tests/runtime",
+      "scripts/nixos/sunshine-adaptive-supervise.py",
+      "tests/test_sunshine_adaptive_supervise.py"
     ],
     "owns": [
       "scripts/nixos/sunshine-display-policy.py",
@@ -1406,7 +1408,9 @@
       "tests/test_sunshine_plasma_display_policy.py",
       "patches/sunshine-kwin-headless-hdr.patch",
       "tests/sunshine-kwin.py",
-      "tests/runtime"
+      "tests/runtime",
+      "scripts/nixos/sunshine-adaptive-supervise.py",
+      "tests/test_sunshine_adaptive_supervise.py"
     ],
     "commands": [
       "sunshine",
@@ -1420,7 +1424,8 @@
       "sunshine-plasma-virtual-output.service (user, on demand in Plasma)"
     ],
     "effects": [
-      "Keeps a KWin protocol-owned virtual output alive between headless streams; only that output receives requested client mode, scale and experimental HDR. Physical LG configuration is preserved."
+      "Keeps a KWin protocol-owned virtual output alive between headless streams; only that output receives requested client mode, scale and experimental HDR. Physical LG configuration is preserved.",
+      "Restarts adaptive capture when its Wayland socket or user-manager invocation changes; bounds shutdown to five seconds before killing only its owned Sunshine child."
     ],
     "state_locations": [
       "~/.config/sunshine",
@@ -1429,7 +1434,7 @@
     "installed_locations": [],
     "disable": "Remove or disable this component in scripts/nixos/sunshine-display-policy.py, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Build Sunshine to run the source-bound C++ patch checks, run display-policy tests, connect two real streaming clients, verify capture and audio, then disconnect the final client and confirm local displays recover. For Plasma, verify actual KWin HDR configuration, 10-bit BT.2020/PQ PipeWire frames and NVENC HDR negotiation; compare rendered HDR pixel values and confirm iPad highlights. Verify sole-output retention, reconnect sizing, second-capture lifetime, LG-on cleanup and Niri fallback. Build success is not live or client visual proof.",
+      "procedure": "Build Sunshine to run the source-bound C++ patch checks, run display-policy tests, connect two real streaming clients, verify capture and audio, then disconnect the final client and confirm local displays recover. For Plasma, verify actual KWin HDR configuration, 10-bit BT.2020/PQ PipeWire frames and NVENC HDR negotiation; compare rendered HDR pixel values and confirm iPad highlights. Verify sole-output retention, reconnect sizing, second-capture lifetime, LG-on cleanup and Niri fallback. Build success is not live or client visual proof. Run the adaptive supervisor executable regression for cooperative and stuck shutdown, stale-socket manager replacement, bounded manager reads and unrelated-process survival.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },

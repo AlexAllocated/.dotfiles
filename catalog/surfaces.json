@@ -4974,5 +4974,10 @@
     "type": "declaration",
     "anchor": "google-chrome = prev.google-chrome.override {",
     "owner": "desktop-integration"
+  },
+  "scripts/nixos/sunshine-adaptive-supervise.py": {
+    "source": "scripts/nixos/sunshine-adaptive-supervise.py",
+    "type": "source",
+    "owner": "sunshine"
   }
 }
