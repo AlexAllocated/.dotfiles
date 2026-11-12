@@ -2257,5 +2257,31 @@
     "review_surfaces": [
       "modules/nixos/desktop.nix::google-chrome = prev.google-chrome.override {"
     ]
+  },
+  {
+    "id": "amps-webkit-nvidia-wayland-sync",
+    "owner": "amps",
+    "kind": "local",
+    "source": "modules/nixos/amps.nix",
+    "source_paths": [
+      "modules/nixos/amps.nix"
+    ],
+    "reason": "Avoid WebKitGTK committing a shared-memory GTK frame without an acquire fence after NVIDIA enabled explicit sync. Restrict the driver workaround to the AMPS wrapper on NVIDIA Wayland; keep the default GPU renderer.",
+    "upstream": {
+      "url": "https://bugs.webkit.org/show_bug.cgi?id=324551",
+      "tracking": "manual",
+      "issue": "https://bugs.webkit.org/show_bug.cgi?id=324551"
+    },
+    "removal": {
+      "target": "The selected WebKitGTK and NVIDIA EGL Wayland stack opens AMPS without the per-app workaround.",
+      "regression": "Remove only the wrapper flag, build the complete Tracer generation, and verify cold startup, hidden-to-visible, resize and tray reopen with no missing-acquire-point protocol error; verify rendering and audio engine health.",
+      "requires_live": true
+    },
+    "classification": "supported",
+    "review_state": "required",
+    "enabled": "AMPS wrapper on configured NVIDIA hosts when WAYLAND_DISPLAY is set",
+    "last_reviewed": "2026-11-11",
+    "evidence": "Native WAYLAND_DEBUG trace reproduced wp_linux_drm_syncobj_surface_v1 error 4: explicit sync is used, but no acquire point is set. Per-app __NV_DISABLE_EXPLICIT_SYNC=1 prevents the crash with the GPU renderer enabled. Title-bar input handling is a separate Tao bug.",
+    "review_surfaces": []
   }
 ]

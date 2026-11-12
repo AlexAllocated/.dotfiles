@@ -1595,7 +1595,9 @@
       "amps-ui.service"
     ],
     "effects": [
-      "Routes and processes audio and can connect phone sessions."
+      "Routes and processes audio and can connect phone sessions.",
+      "The AMPS wrapper disables NVIDIA explicit synchronization only for this app on Wayland, preserving WebKit GPU rendering while avoiding the first-paint protocol crash.",
+      "Use the released Tauri window stack with upstream Wayland decoration fixes so hidden-to-visible windows retain working title-bar buttons."
     ],
     "state_locations": [
       "~/.config/amps",
@@ -1604,7 +1606,7 @@
     "installed_locations": [],
     "disable": "Remove or disable this component in packages/amps, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Run AMPS Rust, UI and Linux integration suites, then verify real audio routes, effects and phone reconnect behavior.",
+      "procedure": "Run AMPS Rust, UI and Linux integration suites, then verify real audio routes, effects and phone reconnect behavior. On NVIDIA Plasma Wayland, cold-start the tray, open the window, exercise minimize/maximize/close immediately and after repeated tray reopen, and verify no Wayland protocol error. Confirm the separate audio engine stays healthy.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },

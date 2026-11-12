@@ -23,6 +23,9 @@ let
     name = "amps-desktop";
     paths = [ packages.ui ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
+    # WebKitGTK can commit its first GTK shared-memory frame after NVIDIA
+    # enabled explicit sync, without an acquire fence (WebKit bug 324551).
+    # Keep the GPU renderer and limit the workaround to AMPS on Wayland.
     postBuild = ''
       wrapProgram "$out/bin/amps-ui" \
         --prefix PATH : ${
@@ -32,7 +35,10 @@ let
             pkgs.systemd
           ]
         } \
-        --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ pkgs.libayatana-appindicator ]}
+        --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ pkgs.libayatana-appindicator ]} \
+        ${lib.optionalString (lib.elem "nvidia" config.services.xserver.videoDrivers) ''
+          --run 'if [ -n "''${WAYLAND_DISPLAY:-}" ]; then export __NV_DISABLE_EXPLICIT_SYNC="''${__NV_DISABLE_EXPLICIT_SYNC:-1}"; fi'
+        ''}
     '';
   };
 in
