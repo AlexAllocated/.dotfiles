@@ -118,6 +118,12 @@ let
     url = "https://downloader.battle.net/download/getInstaller?os=win&installer=Battle.net-Setup.exe";
     hash = "sha256-3l0y1Ope7VqeEgAn+2izcJdtv+zI8qj5EwWXfwuH/K8=";
   };
+  # Use the official icon already embedded in the pinned installer. An
+  # absolute asset also works in Plasma themes that have no battlenet icon.
+  battleNetIcon = pkgs.runCommand "battlenet.png" { nativeBuildInputs = [ pkgs.icoutils ]; } ''
+    wrestool --extract --type=14 --name=ICON ${battleNetInstaller} > battlenet.ico
+    icotool --extract --width=256 --height=256 --output="$out" battlenet.ico
+  '';
   battleNetDxvkConfig = pkgs.writeText "battlenet-dxvk.conf" ''
     [Diablo IV.exe]
     dxgi.maxDeviceMemory = ${toString cfg.battleNet.diabloReportedVramMiB}
@@ -654,7 +660,7 @@ in
         name = "Battle.net Proton URI Handler";
         comment = "Return browser authentication to Battle.net running under Steam Proton";
         exec = "${lib.getExe battleNetUriHandler} %u";
-        icon = "battlenet";
+        icon = "${battleNetIcon}";
         terminal = false;
         noDisplay = true;
         mimeType = battleNetSchemes;
@@ -708,6 +714,7 @@ in
       xdg.desktopEntries.battlenet = {
         name = "Battle.net";
         exec = "${lib.getExe battleNetLauncher}";
+        icon = "${battleNetIcon}";
         terminal = false;
         categories = [ "Game" ];
       };

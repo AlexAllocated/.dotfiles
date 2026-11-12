@@ -2,6 +2,7 @@
 """StatusNotifier toggle for the configured Lan Mouse right-edge peer."""
 
 import argparse
+import os
 import re
 import subprocess
 import threading
@@ -20,6 +21,20 @@ RIGHT_CLIENT = re.compile(
 )
 
 
+def tray_icon(name):
+    # The tray host resolves these names in its own theme. Adwaita being in
+    # this GTK process's search path does not make its symbolic icons visible
+    # to Plasma's Breeze theme.
+    if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":"):
+        return {
+            "preferences-desktop-remote-desktop-symbolic": "input-mouse",
+            "network-transmit-receive-symbolic": "view-refresh",
+            "computer-symbolic": "computer",
+            "network-error-symbolic": "dialog-warning",
+        }[name]
+    return name
+
+
 class LanMouseTray:
     def __init__(self, controller):
         self.controller = controller
@@ -29,7 +44,7 @@ class LanMouseTray:
 
         self.indicator = AppIndicator3.Indicator.new(
             "lan-mouse-edge-toggle",
-            "preferences-desktop-remote-desktop-symbolic",
+            tray_icon("preferences-desktop-remote-desktop-symbolic"),
             AppIndicator3.IndicatorCategory.APPLICATION_STATUS,
         )
         self.indicator.set_status(AppIndicator3.IndicatorStatus.ACTIVE)
@@ -82,25 +97,25 @@ class LanMouseTray:
         if self.busy:
             self.status_item.set_label("Changing state…")
             self.toggle_item.set_sensitive(False)
-            self.indicator.set_icon_full("network-transmit-receive-symbolic", "Changing LAN Mouse state")
+            self.indicator.set_icon_full(tray_icon("network-transmit-receive-symbolic"), "Changing LAN Mouse state")
             self.indicator.set_title("LAN Mouse: changing state")
         elif self.enabled is True:
             self.status_item.set_label("Mac edge: Enabled")
             self.toggle_item.set_label("Lock mouse to Tracer")
             self.toggle_item.set_sensitive(True)
-            self.indicator.set_icon_full("preferences-desktop-remote-desktop-symbolic", "LAN Mouse enabled")
+            self.indicator.set_icon_full(tray_icon("preferences-desktop-remote-desktop-symbolic"), "LAN Mouse enabled")
             self.indicator.set_title("LAN Mouse: Mac edge enabled")
         elif self.enabled is False:
             self.status_item.set_label("Mac edge: Locked")
             self.toggle_item.set_label("Enable Mac edge")
             self.toggle_item.set_sensitive(True)
-            self.indicator.set_icon_full("computer-symbolic", "LAN Mouse locked")
+            self.indicator.set_icon_full(tray_icon("computer-symbolic"), "LAN Mouse locked")
             self.indicator.set_title("LAN Mouse: locked to Tracer")
         else:
             self.status_item.set_label("Mac edge: Unavailable")
             self.toggle_item.set_label("Retry")
             self.toggle_item.set_sensitive(True)
-            self.indicator.set_icon_full("network-error-symbolic", "LAN Mouse unavailable")
+            self.indicator.set_icon_full(tray_icon("network-error-symbolic"), "LAN Mouse unavailable")
             self.indicator.set_title("LAN Mouse: unavailable")
 
     def refresh(self, _item=None):

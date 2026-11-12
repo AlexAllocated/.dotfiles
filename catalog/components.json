@@ -1267,12 +1267,14 @@
       "lan-mouse.service",
       "lan-mouse-tray.service"
     ],
-    "effects": [],
+    "effects": [
+      "Uses Breeze-compatible tray icon names in Plasma while preserving Adwaita symbolic icons in Niri."
+    ],
     "state_locations": [],
     "installed_locations": [],
     "disable": "Remove or disable this component in scripts/nixos/lan-mouse-tray.py, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Verify peer authentication and controlled input handoff on both participating machines.",
+      "procedure": "Verify peer authentication and controlled input handoff on both participating machines. Verify the tray icon renders in Plasma Breeze Dark and Niri, including enabled, locked, busy and unavailable states.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },
@@ -1722,13 +1724,14 @@
     ],
     "startup": [],
     "effects": [
-      "Steam scale-follow and headless-UI recovery run only in Niri; Plasma retains native window behavior and is not subject to Niri IPC visibility assumptions."
+      "Steam scale-follow and headless-UI recovery run only in Niri; Plasma retains native window behavior and is not subject to Niri IPC visibility assumptions.",
+      "Battle.net desktop entries reference the official icon extracted from the pinned installer, independent of the selected desktop icon theme."
     ],
     "state_locations": [],
     "installed_locations": [],
     "disable": "Remove or disable this component in modules/home/gaming.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Review the listed sources and installed entrypoints on the target host; exercise the documented behavior before recording runtime verification.",
+      "procedure": "Review the listed sources and installed entrypoints on the target host; exercise the documented behavior before recording runtime verification. Build the Battle.net icon asset, verify its PNG dimensions and desktop-entry path, then check the application menu under Plasma Breeze Dark without changing the launcher or Wine prefix.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },
