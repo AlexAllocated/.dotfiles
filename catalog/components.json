@@ -932,13 +932,14 @@
       "Configures graphical applications, wrappers, default file handlers and hardware services.",
       "Installs Blender with CUDA kernels and OptiX support for NVIDIA Cycles rendering.",
       "Updates the managed systemd EFI loader while preserving the installer-recorded Windows fallback.",
-      "Preserves the existing GNOME Libsecret credential backend across Plasma and Niri sessions; separate web apps retain their explicit backend."
+      "Preserves the existing GNOME Libsecret credential backend across Plasma and Niri sessions; separate web apps retain their explicit backend.",
+      "Keeps Plasma reachable after unattended boot by defaulting automatic screen locking, dimming, display shutdown and suspend to disabled; retains manual locking and other PowerDevil controls."
     ],
     "state_locations": [],
     "installed_locations": [],
     "disable": "Remove or disable this component in modules/nixos/desktop.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Review the listed sources and installed entrypoints on the target host; exercise the documented behavior before recording runtime verification. For Blender on NVIDIA, enumerate CUDA and OptiX devices and complete a Cycles GPU render with CPU devices disabled; check the live renderer and GPU activity, not only package evaluation.",
+      "procedure": "Review the listed sources and installed entrypoints on the target host; exercise the documented behavior before recording runtime verification. For Blender on NVIDIA, enumerate CUDA and OptiX devices and complete a Cycles GPU render with CPU devices disabled; check the live renderer and GPU activity, not only package evaluation. Verify generated Plasma KConfig defaults disable automatic locking and all three power profiles disable idle dimming, display shutdown and suspend; confirm PowerDevil remains enabled and SDDM boots the saved desktop automatically.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },

@@ -31,6 +31,11 @@ become Plasma shortcuts.
 Both desktops use the existing GNOME keyring for application credentials. Plasma
 also routes the Secret portal to that keyring; its remaining portals stay with KDE.
 
+Tracer logs into the selected desktop automatically after boot. Plasma shares the
+workstation's idle policy: no automatic locking, display dimming, display shutdown,
+or suspend. Manual locking and the other Plasma power and brightness controls remain
+available.
+
 Use `desktop-switch --restart` to restart the current desktop, or use
 `desktop-switch --next TARGET` to remember a choice without ending the current
 session. The latter takes effect at the next login or boot.

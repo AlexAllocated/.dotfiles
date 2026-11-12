@@ -1494,6 +1494,36 @@ in
       AllowSuspendThenHibernate = "no";
     };
 
+    # Carry the existing Niri/Noctalia always-reachable workstation policy
+    # into Plasma. Keep its power daemon, manual locking and brightness
+    # controls available; only automatic idle actions default to disabled.
+    environment.etc."xdg/kscreenlockerrc" = lib.mkIf config.services.desktopManager.plasma6.enable {
+      text = ''
+        [Daemon]
+        Autolock=false
+        LockOnResume=false
+        LockOnStart=false
+      '';
+    };
+    environment.etc."xdg/powerdevilrc" = lib.mkIf config.services.desktopManager.plasma6.enable {
+      text =
+        lib.concatMapStringsSep "\n"
+          (profile: ''
+            [${profile}][Display]
+            DimDisplayWhenIdle=false
+            TurnOffDisplayWhenIdle=false
+            LockBeforeTurnOffDisplay=false
+
+            [${profile}][SuspendAndShutdown]
+            AutoSuspendAction=0
+          '')
+          [
+            "AC"
+            "Battery"
+            "LowBattery"
+          ];
+    };
+
     networking = {
       hostName = cfg.hostName;
       networkmanager = {
