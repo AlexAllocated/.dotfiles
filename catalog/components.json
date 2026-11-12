@@ -1603,7 +1603,8 @@
     "effects": [
       "Routes and processes audio and can connect phone sessions.",
       "The AMPS wrapper disables NVIDIA explicit synchronization only for this app on Wayland, preserving WebKit GPU rendering while avoiding the first-paint protocol crash.",
-      "Use the released Tauri window stack with upstream Wayland decoration fixes so hidden-to-visible windows retain working title-bar buttons."
+      "Use the released Tauri window stack with upstream Wayland decoration fixes so hidden-to-visible windows retain working title-bar buttons.",
+      "Missing audio endpoints stay unavailable instead of matching unnamed capture or volume-meter nodes; routing reconciliation reuses verified existing links without recreating them."
     ],
     "state_locations": [
       "~/.config/amps",
@@ -1612,7 +1613,7 @@
     "installed_locations": [],
     "disable": "Remove or disable this component in packages/amps, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Run AMPS Rust, UI and Linux integration suites, then verify real audio routes, effects and phone reconnect behavior. On NVIDIA Plasma Wayland, cold-start the tray, open the window, exercise minimize/maximize/close immediately and after repeated tray reopen, and verify no Wayland protocol error. Confirm the separate audio engine stays healthy.",
+      "procedure": "Run AMPS Rust, UI and Linux integration suites, then verify real audio routes, effects and phone reconnect behavior. On NVIDIA Plasma Wayland, cold-start the tray, open the window, exercise minimize/maximize/close immediately and after repeated tray reopen, and verify no Wayland protocol error. Confirm the separate audio engine stays healthy. Reproduce a disconnected phone route alongside an unnamed Plasma volume meter and verify no meter-to-output feedback links are planned or created. Verify a real phone input still routes to its selected output. Exercise restart with existing desired links and a concurrent link creation; only an exact observed link may satisfy a failed create. In the live Plasma session, open volume meters with the phone absent, verify capture meters remain capture-only, the engine stays active, and ordinary game audio is clean at low volume before restoring listening levels.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },

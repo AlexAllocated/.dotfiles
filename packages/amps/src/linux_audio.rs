@@ -63,6 +63,12 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
 	value[key].as_str().unwrap_or("")
 }
 fn node<'a>(objects: &'a [Value], name: &str) -> Option<&'a Value> {
+	// An unresolved endpoint is not an unnamed PipeWire node. Capture-only
+	// volume meters can have an empty name and expose their own monitor ports;
+	// treating one as a missing source can feed a sink back into itself.
+	if name.trim().is_empty() {
+		return None;
+	}
 	objects
 		.iter()
 		.find(|o| o["type"] == "PipeWire:Interface:Node" && props(o)["node.name"] == name)
@@ -253,6 +259,52 @@ fn filter_config(plugin: &str, engine: &str) -> Value {
 }
 
 type Links = BTreeSet<(u64, u64)>;
+
+fn present_links(objects: &[Value]) -> Links {
+	objects
+		.iter()
+		.filter(|o| o["type"] == "PipeWire:Interface:Link")
+		.filter_map(|o| {
+			Some((
+				o["info"]["output-port-id"].as_u64()?,
+				o["info"]["input-port-id"].as_u64()?,
+			))
+		})
+		.collect()
+}
+
+fn reconcile_links(
+	owned: &mut Links,
+	desired: &Links,
+	present: &Links,
+	mut change: impl FnMut((u64, u64), bool) -> Result<()>,
+	mut observe: impl FnMut() -> Result<Links>,
+) -> Result<()> {
+	owned.retain(|link| present.contains(link));
+	// pw-link edges can outlive the engine. Adopt only exact desired edges,
+	// rather than trying to recreate them or taking ownership of other routes.
+	owned.extend(desired.intersection(present).copied());
+	for link in owned.difference(desired).copied().collect::<Vec<_>>() {
+		if let Err(error) = change(link, false) {
+			if observe()?.contains(&link) {
+				return Err(error);
+			}
+		}
+		owned.remove(&link);
+	}
+	for link in desired.difference(owned).copied().collect::<Vec<_>>() {
+		if let Err(error) = change(link, true) {
+			// Graph changes may race the snapshot. An error is harmless only
+			// when a fresh graph confirms this exact connection now exists.
+			if !observe()?.contains(&link) {
+				return Err(error);
+			}
+		}
+		owned.insert(link);
+	}
+	Ok(())
+}
+
 fn ports(objects: &[Value], name: &str, direction: &str) -> Vec<(u64, String)> {
 	let Some(n) = node(objects, name) else {
 		return vec![];
@@ -412,25 +464,22 @@ impl Backend {
 			);
 		}
 		let (desired, unavailable) = plan(config, &objects);
-		let present: Links = objects
-			.iter()
-			.filter(|o| o["type"] == "PipeWire:Interface:Link")
-			.filter_map(|o| {
-				Some((
-					o["info"]["output-port-id"].as_u64()?,
-					o["info"]["input-port-id"].as_u64()?,
-				))
-			})
-			.collect();
-		self.links.retain(|link| present.contains(link));
-		for (out, input) in self.links.difference(&desired).copied().collect::<Vec<_>>() {
-			command("pw-link", &["-d", &out.to_string(), &input.to_string()])?;
-			self.links.remove(&(out, input));
-		}
-		for (out, input) in desired.difference(&self.links).copied().collect::<Vec<_>>() {
-			command("pw-link", &[&out.to_string(), &input.to_string()])?;
-			self.links.insert((out, input));
-		}
+		reconcile_links(
+			&mut self.links,
+			&desired,
+			&present_links(&objects),
+			|(out, input), connect| {
+				let out = out.to_string();
+				let input = input.to_string();
+				let args = if connect {
+					vec![out.as_str(), input.as_str()]
+				} else {
+					vec!["-d", out.as_str(), input.as_str()]
+				};
+				command("pw-link", &args).map(|_| ())
+			},
+			|| Ok(present_links(&dump()?)),
+		)?;
 		if let Some(filter) = node(&objects, &filter_name) {
 			let state = format!(
 				"{}:{}:{}",
@@ -813,6 +862,203 @@ pub fn meter_snapshot(config: &Config) -> Result<Vec<MeterReading>> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	fn node_object(id: u64, properties: Value) -> Value {
+		json!({"id": id, "type": "PipeWire:Interface:Node", "info": {"props": properties}})
+	}
+
+	fn port_object(id: u64, node_id: u64, direction: &str, channel: &str) -> Value {
+		json!({"id": id, "type": "PipeWire:Interface:Port", "info": {"props": {
+			"node.id": node_id, "port.direction": direction, "audio.channel": channel
+		}}})
+	}
+
+	fn plasma_meter_graph() -> Vec<Value> {
+		vec![
+			node_object(
+				63,
+				json!({
+					"node.name": "sink-sunshine-stereo", "media.class": "Audio/Sink"
+				}),
+			),
+			node_object(
+				168,
+				json!({
+					"node.name": "", "media.class": "Stream/Input/Audio",
+					"application.id": "org.kde.plasma-pa", "media.name": "PlasmaPA-VolumeMeter",
+					"stream.monitor": true, "stream.capture.sink": true, "resample.peaks": true
+				}),
+			),
+			port_object(138, 63, "in", "FL"),
+			port_object(236, 63, "in", "FR"),
+			port_object(140, 63, "out", "FL"),
+			port_object(238, 63, "out", "FR"),
+			port_object(428, 168, "in", "FL"),
+			port_object(429, 168, "in", "FR"),
+			port_object(430, 168, "out", "FL"),
+			port_object(431, 168, "out", "FR"),
+			json!({"type": "PipeWire:Interface:Link", "info": {
+				"output-port-id": 140, "input-port-id": 428
+			}}),
+			json!({"type": "PipeWire:Interface:Link", "info": {
+				"output-port-id": 238, "input-port-id": 429
+			}}),
+			json!({"metadata": [{"key": "default.audio.sink", "value": {
+				"name": "sink-sunshine-stereo"
+			}}]}),
+		]
+	}
+
+	fn phone_route_config() -> Config {
+		let mut config: Config = toml::from_str(crate::DEFAULT_CONFIG).unwrap();
+		config.noise_suppression.enabled = false;
+		config.patchbay.connections = vec![crate::PatchConnection {
+			source: "phone".into(),
+			destination: "main_output".into(),
+		}];
+		config
+	}
+
+	#[test]
+	fn disconnected_phone_cannot_route_an_unnamed_plasma_meter_back_to_its_sink() {
+		let graph = plasma_meter_graph();
+		let config = phone_route_config();
+		let (links, unavailable) = plan(&config, &graph);
+		assert!(
+			links.is_empty(),
+			"the meter monitor must never feed the sink"
+		);
+		assert_eq!(unavailable.len(), 1);
+		assert_eq!(unavailable["phone:main_output"], "Waiting for audio device");
+		assert_eq!(config.patchbay.connections[0].source, "phone");
+		assert_eq!(config.patchbay.connections[0].destination, "main_output");
+	}
+
+	#[test]
+	fn blank_endpoints_never_match_unnamed_nodes() {
+		let mut graph = plasma_meter_graph();
+		graph.push(node_object(169, json!({"node.name": "  "})));
+		assert!(node(&graph, "").is_none());
+		assert!(node(&graph, "  ").is_none());
+		let mut links = Links::new();
+		assert!(!wire(&graph, "", "sink-sunshine-stereo", &mut links));
+		assert!(!wire(&graph, "sink-sunshine-stereo", "", &mut links));
+		assert!(links.is_empty());
+	}
+
+	#[test]
+	fn connected_phone_still_routes_its_real_source_to_the_selected_output() {
+		let mut graph = plasma_meter_graph();
+		graph.extend([
+			node_object(
+				200,
+				json!({
+					"node.name": "bluez_input.test", "media.class": "Audio/Source",
+					"api.bluez5.profile": "a2dp-source"
+				}),
+			),
+			port_object(201, 200, "out", "FL"),
+			port_object(202, 200, "out", "FR"),
+		]);
+		let (links, unavailable) = plan(&phone_route_config(), &graph);
+		assert_eq!(links, Links::from([(201, 138), (202, 236)]));
+		assert!(unavailable.is_empty());
+	}
+
+	#[test]
+	fn restart_adopts_existing_desired_links_without_touching_other_connections() {
+		let mut owned = Links::new();
+		let desired = Links::from([(201, 138), (202, 236)]);
+		let present = Links::from([(201, 138), (202, 236), (140, 428), (238, 429)]);
+		reconcile_links(
+			&mut owned,
+			&desired,
+			&present,
+			|_, _| panic!("existing links must not be recreated or removed"),
+			|| panic!("successful reconciliation needs no extra snapshot"),
+		)
+		.unwrap();
+		assert_eq!(owned, desired);
+	}
+
+	#[test]
+	fn link_creation_race_succeeds_only_when_the_exact_edge_now_exists() {
+		let desired = Links::from([(201, 138)]);
+		let mut owned = Links::new();
+		reconcile_links(
+			&mut owned,
+			&desired,
+			&Links::new(),
+			|link, connect| {
+				assert_eq!(link, (201, 138));
+				assert!(connect);
+				bail!("pw-link: failed to link ports: File exists")
+			},
+			|| Ok(desired.clone()),
+		)
+		.unwrap();
+		assert_eq!(owned, desired);
+
+		owned.clear();
+		let error = reconcile_links(
+			&mut owned,
+			&desired,
+			&Links::new(),
+			|_, _| bail!("pw-link: permission denied"),
+			|| Ok(Links::from([(202, 236)])),
+		)
+		.unwrap_err();
+		assert_eq!(error.to_string(), "pw-link: permission denied");
+		assert!(owned.is_empty());
+	}
+
+	#[test]
+	fn link_removal_race_succeeds_only_when_the_exact_edge_is_gone() {
+		let present = Links::from([(201, 138)]);
+		let mut owned = present.clone();
+		reconcile_links(
+			&mut owned,
+			&Links::new(),
+			&present,
+			|link, connect| {
+				assert_eq!(link, (201, 138));
+				assert!(!connect);
+				bail!("pw-link: no such link")
+			},
+			|| Ok(Links::new()),
+		)
+		.unwrap();
+		assert!(owned.is_empty());
+
+		owned = present.clone();
+		let error = reconcile_links(
+			&mut owned,
+			&Links::new(),
+			&present,
+			|_, _| bail!("pw-link: permission denied"),
+			|| Ok(present.clone()),
+		)
+		.unwrap_err();
+		assert_eq!(error.to_string(), "pw-link: permission denied");
+		assert_eq!(owned, present);
+	}
+
+	#[test]
+	fn a_failed_graph_refresh_cannot_hide_a_failed_link_change() {
+		let desired = Links::from([(201, 138)]);
+		let mut owned = Links::new();
+		let error = reconcile_links(
+			&mut owned,
+			&desired,
+			&Links::new(),
+			|_, _| bail!("pw-link failed"),
+			|| bail!("pw-dump is unavailable"),
+		)
+		.unwrap_err();
+		assert_eq!(error.to_string(), "pw-dump is unavailable");
+		assert!(owned.is_empty());
+	}
+
 	#[test]
 	fn audio_command_captures_large_output_without_blocking() {
 		let output = command("sh", &["-c", "head -c 262144 /dev/zero | tr '\\000' x"]).unwrap();
