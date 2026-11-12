@@ -1273,8 +1273,8 @@
     "disable": "Removed from NixOS at the user request. Preserve local peer configuration and TLS identity; managed Mac installation is unchanged.",
     "verification": {
       "procedure": "Build and switch the full Tracer generation; verify both Lan Mouse units and tray item are absent, no process or UDP 4242 listener remains, and local configuration and TLS identity are unchanged.",
-      "last_verified": null,
-      "evidence": "User-requested NixOS retirement; removal does not claim an upstream replacement or peer handoff regression acceptance."
+      "last_verified": "2026-11-11",
+      "evidence": "Full Tracer generation built and activated from 54fae3a. Both units are not-found/inactive; package, processes, tray entry, UDP 4242 listener and firewall opening are absent. Local configuration and TLS identity hashes and modes are unchanged; managed Mac static checks pass."
     },
     "relationships": [
       "desktop-integration"
@@ -1717,13 +1717,14 @@
     "effects": [
       "Steam scale-follow and headless-UI recovery run only in Niri; Plasma retains native window behavior and is not subject to Niri IPC visibility assumptions.",
       "Battle.net desktop entries reference the official icon extracted from the pinned installer, independent of the selected desktop icon theme.",
-      "Heroes of the Storm uses its official embedded game icon as a repository asset, independent of the Wine prefix and desktop icon theme."
+      "Heroes of the Storm uses its official embedded game icon as a repository asset, independent of the Wine prefix and desktop icon theme.",
+      "Guild Wars 2 uses the official icon extracted from its pinned installer, independent of the selected desktop icon theme."
     ],
     "state_locations": [],
     "installed_locations": [],
     "disable": "Remove or disable this component in modules/home/gaming.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Review the listed sources and installed entrypoints on the target host; exercise the documented behavior before recording runtime verification. Build the Battle.net icon asset, verify its PNG dimensions and desktop-entry path, then check the application menu under Plasma Breeze Dark without changing the launcher or Wine prefix. Verify the Heroes desktop entry resolves its official 256px PNG and retains the Battle.net launch command.",
+      "procedure": "Review the listed sources and installed entrypoints on the target host; exercise the documented behavior before recording runtime verification. Build the Battle.net icon asset, verify its PNG dimensions and desktop-entry path, then check the application menu under Plasma Breeze Dark without changing the launcher or Wine prefix. Verify the Heroes desktop entry resolves its official 256px PNG and retains the Battle.net launch command. Build the Guild Wars 2 icon, verify its PNG dimensions and installed desktop-entry path, and confirm its launch command is unchanged.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },
@@ -3660,7 +3661,8 @@
     ],
     "startup": [],
     "effects": [
-      "Explicit --install extracts an authenticated Epic archive into writable user data; launching starts the editor in an FHS environment."
+      "Explicit --install extracts an authenticated Epic archive into writable user data; launching starts the editor in an FHS environment.",
+      "The desktop entry uses Epic's official Linux icon through the installed engine current symlink."
     ],
     "state_locations": [
       "~/.local/share/unreal-engine"
@@ -3671,7 +3673,7 @@
     ],
     "disable": "Set dotfiles.unrealEngine.enable = false and apply the host configuration. Preserve licensed engine files and projects.",
     "verification": {
-      "procedure": "Validate catalog, build and activate tracer, install official Linux ZIP, launch the project and verify MCP and rendered room.",
+      "procedure": "Validate catalog, build and activate tracer, install official Linux ZIP, launch the project and verify MCP and rendered room. Verify the desktop icon resolves through the installed current engine and the launch command remains unchanged.",
       "last_verified": null,
       "evidence": "Tracer activation, official archive installation, map generation, native MCP tool calls and Play mode were verified locally. Engine version and checksum are in the local installation receipt."
     },

@@ -19,6 +19,7 @@
       name = "Unreal Engine";
       genericName = "Game Engine Editor";
       exec = "unreal-engine %f";
+      icon = "${config.xdg.dataHome}/unreal-engine/current/Engine/Source/Runtime/Launch/Resources/Linux/UnrealEngine.png";
       terminal = false;
       categories = [
         "Development"

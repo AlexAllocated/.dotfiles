@@ -73,6 +73,10 @@ let
     url = "https://cloudfront.guildwars2.com/client/branches/Gw2Setup-64.exe";
     hash = "sha256-b/M2AMO7KQQdeLQFDguo4dWFICNteajjgjc/noB0ZTk=";
   };
+  guildWars2Icon = pkgs.runCommand "guild-wars-2.png" { nativeBuildInputs = [ pkgs.icoutils ]; } ''
+    wrestool --extract --type=14 --name=1 ${guildWars2Installer} > guild-wars-2.ico
+    icotool --extract --width=256 --height=256 --output="$out" guild-wars-2.ico
+  '';
   guildWars2Launcher = pkgs.writeShellApplication {
     name = "guild-wars-2";
     runtimeInputs = [
@@ -533,6 +537,7 @@ in
         name = "Guild Wars 2";
         comment = "Install or play Guild Wars 2 with an ArenaNet account";
         exec = lib.getExe guildWars2Launcher;
+        icon = "${guildWars2Icon}";
         terminal = false;
         categories = [ "Game" ];
       };

@@ -1378,10 +1378,10 @@
       "requires_live": true
     },
     "classification": "retired",
-    "review_state": "unknown",
+    "review_state": "removal validated",
     "enabled": "removed from NixOS at user request",
-    "last_reviewed": null,
-    "evidence": "Retired because the user removed Lan Mouse from Tracer, not because upstream equivalence was established. Verify absence using the component retirement procedure.",
+    "last_reviewed": "2026-11-11",
+    "evidence": "User-requested workload removal validated in full Tracer generation from 54fae3a: package absent from closure, both units not-found/inactive, no process, tray item, listener or UDP 4242 firewall opening. Local configuration and TLS identity preserved. Managed Mac static checks pass. No upstream-equivalence claim.",
     "review_surfaces": []
   },
   {
