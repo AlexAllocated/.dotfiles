@@ -3,6 +3,7 @@ import errno
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import shutil
 import subprocess
 import tempfile
@@ -22,6 +23,7 @@ def module(name, path):
 
 IMPORTER = module("razer_import", "scripts/nixos/razer-import-profiles.py")
 CONTROL = module("razer_control", "scripts/nixos/razer-profile.py")
+REAL_DEVICE_IDENTITIES = CONTROL.physical_device_identities
 
 
 class RazerProfiles(unittest.TestCase):
@@ -292,6 +294,199 @@ class RazerProfiles(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "rejected"):
                 CONTROL.apply(self.generated, state, self.manifest, "Heroes", "hardware", 1)
         self.assertFalse((state / "applied.json").exists())
+
+
+class ReapplyGuard(unittest.TestCase):
+    def setUp(self):
+        RazerProfiles.setUp(self)
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.config = self.root / "config"
+        self.devices = {"keyboard": IMPORTER.DEVICES["keyboard"]}
+        self.transaction = CONTROL.prepare(self.generated, self.state, self.manifest, "WoW", self.devices)
+        (self.state / "applied.json").write_text(json.dumps({
+            "profile": "WoW", "devices": self.devices, "config": str(self.transaction),
+        }))
+        (self.state / "current").write_text("WoW\n")
+        CONTROL.publish_config(self.config, self.transaction, self.state)
+        self.daemon = {"boot_id": "boot-one", "owner": ":1.33",
+                       "process": {"pid": 50, "start_ticks": 100},
+                       "children": [{"pid": 51, "start_ticks": 110}]}
+        self.physical = {"keyboard": [{"event": "event14", "sysfs": "/devices/input17",
+                                      "rdev": 123, "inode": 200}]}
+        self.mock_run = self.enterContext(patch.object(CONTROL, "run", return_value=self.devices["keyboard"]))
+        self.mock_bus = self.enterContext(patch.object(CONTROL, "bus", return_value='s "RUNNING"'))
+        self.mock_daemon = self.enterContext(patch.object(CONTROL, "daemon_identity", side_effect=lambda: json.loads(json.dumps(self.daemon))))
+        self.mock_physical = self.enterContext(patch.object(CONTROL, "physical_device_identities", side_effect=lambda devices: json.loads(json.dumps(self.physical))))
+
+    def record(self):
+        CONTROL.record_runtime(self.generated, self.state, self.config, self.manifest, "WoW")
+
+    def current(self):
+        return CONTROL.reapply_is_current(self.generated, self.state, self.config, self.manifest, "WoW")
+
+    def args(self, command):
+        return SimpleNamespace(source=self.generated, state=self.state, config=self.config,
+                               command=command, profile="WoW", hardware="hardware", attempts=1)
+
+    def test_legacy_success_is_not_automatically_adopted(self):
+        self.assertFalse(self.current())
+        self.assertFalse((self.state / "runtime.json").exists())
+        self.mock_run.assert_not_called()
+
+    def test_healthy_reapply_does_not_touch_input_or_hardware(self):
+        self.record()
+        self.mock_run.reset_mock()
+        self.mock_bus.reset_mock()
+        with patch.object(CONTROL, "apply") as apply, patch.object(CONTROL, "publish_config") as publish:
+            CONTROL.execute(self.args("reapply-profile"))
+        apply.assert_not_called()
+        publish.assert_not_called()
+        self.assertEqual([call.args[0] for call in self.mock_run.call_args_list], ["input-remapper-control"] * 2)
+        self.assertEqual([call.args[0] for call in self.mock_bus.call_args_list], ["get_state"])
+
+    def test_explicit_apply_bypasses_healthy_guard_and_records_after_publication(self):
+        self.record()
+        actions = []
+        def publish(config, transaction, state):
+            actions.append("publish")
+            (state / "current").write_text("old\n")
+        def record(*args):
+            self.assertEqual((self.state / "current").read_text(), "WoW\n")
+            actions.append("record")
+        with patch.object(CONTROL, "reapply_is_current") as guard, \
+             patch.object(CONTROL, "apply", return_value=self.transaction) as apply, \
+             patch.object(CONTROL, "publish_config", side_effect=publish), \
+             patch.object(CONTROL, "record_runtime", side_effect=record):
+            CONTROL.execute(self.args("apply-profile"))
+        guard.assert_not_called()
+        apply.assert_called_once()
+        self.assertEqual(actions, ["publish", "record"])
+
+    def test_source_preset_and_config_edits_invalidate_receipt(self):
+        self.record()
+        paths = [self.generated / "hardware/WoW.json",
+                 self.transaction / "presets" / self.devices["keyboard"] / "WoW.json",
+                 self.transaction / "config.json",
+                 self.transaction / "source/manifest.json"]
+        for path in paths:
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                path.write_text('[]\n')
+                self.assertFalse(self.current())
+                path.write_bytes(original)
+                self.assertTrue(self.current())
+
+    def test_profile_and_published_transaction_must_match(self):
+        self.record()
+        self.assertFalse(CONTROL.reapply_is_current(self.generated, self.state, self.config, self.manifest, "Heroes"))
+        original = (self.state / "applied.json").read_text()
+        applied = json.loads(original)
+        for key, value in [("profile", "Heroes"), ("devices", {}), ("config", str(self.root / "other"))]:
+            with self.subTest(key=key):
+                (self.state / "applied.json").write_text(json.dumps({**applied, key: value}))
+                self.assertFalse(self.current())
+        (self.state / "applied.json").write_text(original)
+        self.assertTrue(self.current())
+
+    def test_reconnect_reboot_and_injector_replacement_invalidate_receipt(self):
+        self.record()
+        for mapping, key, value in [(self.daemon, "boot_id", "boot-two"),
+                                    (self.daemon, "owner", ":1.44"),
+                                    (self.daemon, "process", {"pid": 50, "start_ticks": 900}),
+                                    (self.daemon, "children", [{"pid": 52, "start_ticks": 200}]),
+                                    (self.physical["keyboard"][0], "sysfs", "/devices/input18"),
+                                    (self.physical["keyboard"][0], "inode", 201)]:
+            with self.subTest(key=key):
+                original = mapping[key]
+                mapping[key] = value
+                self.assertFalse(self.current())
+                mapping[key] = original
+                self.assertTrue(self.current())
+
+    def test_added_or_missing_device_cannot_skip(self):
+        self.record()
+        for value in ["", "\n".join(self.manifest["devices"].values())]:
+            with self.subTest(devices=value):
+                self.mock_run.return_value = value
+                self.assertFalse(self.current())
+
+    def test_unhealthy_injector_or_missing_observation_cannot_skip(self):
+        self.record()
+        for value in ['s "STOPPED"', 's "STARTING"', 's "ERROR"', 's "UNKNOWN"']:
+            with self.subTest(state=value):
+                self.mock_bus.return_value = value
+                self.assertFalse(self.current())
+        self.mock_bus.return_value = 's "RUNNING"'
+        for error in [FileNotFoundError("reconnected"), PermissionError("unavailable"), RuntimeError("D-Bus unavailable")]:
+            with self.subTest(error=error):
+                self.mock_daemon.side_effect = error
+                self.assertFalse(self.current())
+
+    def test_identity_change_during_snapshot_cannot_skip(self):
+        self.record()
+        changed = {**self.daemon, "children": []}
+        self.mock_daemon.side_effect = [self.daemon, changed]
+        self.assertFalse(self.current())
+
+    def test_device_change_during_snapshot_cannot_seed_receipt(self):
+        self.mock_physical.side_effect = [self.physical, {"keyboard": []}]
+        with self.assertRaisesRegex(RuntimeError, "changed while checking"):
+            self.record()
+        self.assertFalse((self.state / "runtime.json").exists())
+
+    def test_seed_rejects_selected_profile_mismatch(self):
+        (self.state / "current").write_text("Heroes\n")
+        with self.assertRaisesRegex(RuntimeError, "selected Razer profile has changed"):
+            self.record()
+        self.assertFalse((self.state / "runtime.json").exists())
+
+    def test_permission_reconciliation_does_not_change_physical_identity(self):
+        sys_input = self.root / "sys"
+        dev_input = self.root / "dev"
+        (sys_input / "event14/device").mkdir(parents=True)
+        dev_input.mkdir()
+        (sys_input / "event14/device/name").write_text(self.devices["keyboard"])
+        event = dev_input / "event14"
+        event.touch()
+        # Call the real scanner rather than the snapshot fixture's mock.
+        before = REAL_DEVICE_IDENTITIES(self.devices, sys_input, dev_input)
+        event.chmod(0o600)
+        after = REAL_DEVICE_IDENTITIES(self.devices, sys_input, dev_input)
+        self.assertEqual(before, after)
+
+    def test_same_generated_source_at_new_store_path_still_skips(self):
+        self.record()
+        relocated = self.root / "new-store-path"
+        shutil.copytree(self.generated, relocated)
+        self.assertTrue(CONTROL.reapply_is_current(relocated, self.state, self.config, self.manifest, "WoW"))
+
+    def test_failed_receipt_does_not_roll_back_working_input_or_keep_stale_receipt(self):
+        self.record()
+        with patch.object(CONTROL, "apply", return_value=self.transaction) as apply, \
+             patch.object(CONTROL, "record_runtime", side_effect=RuntimeError("device disappeared")):
+            CONTROL.execute(self.args("apply-profile"))
+        apply.assert_called_once()
+        self.assertFalse((self.state / "runtime.json").exists())
+
+    def test_empty_hardware_only_mapping_requires_no_running_injector(self):
+        mouse = {"mouse": self.manifest["devices"]["mouse"]}
+        transaction = CONTROL.prepare(self.generated, self.state, self.manifest, "Heroes", mouse)
+        (self.state / "applied.json").write_text(json.dumps({
+            "profile": "Heroes", "devices": mouse, "config": str(transaction),
+        }))
+        (self.state / "current").write_text("Heroes\n")
+        CONTROL.publish_config(self.config, transaction, self.state)
+        self.mock_run.return_value = mouse["mouse"]
+        self.mock_physical.side_effect = None
+        self.mock_physical.return_value = {"mouse": [{"event": "event10"}]}
+        with patch.object(CONTROL, "mouse_interfaces", return_value=[]):
+            for state in ['s "STOPPED"', 's "UNKNOWN"']:
+                self.mock_bus.return_value = state
+                CONTROL.record_runtime(self.generated, self.state, self.config, self.manifest, "Heroes")
+                self.assertTrue(CONTROL.reapply_is_current(self.generated, self.state, self.config, self.manifest, "Heroes"))
+            self.mock_bus.return_value = 's "RUNNING"'
+            self.assertFalse(CONTROL.reapply_is_current(self.generated, self.state, self.config, self.manifest, "Heroes"))
 
 
 if __name__ == "__main__":

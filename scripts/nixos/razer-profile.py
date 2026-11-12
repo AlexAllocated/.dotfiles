@@ -143,21 +143,144 @@ def bind_keypad_thumb_presets(folder, group):
     # Tartarus Pro's main keys use the multifunction interface, but its
     # thumb controls emit on the boot keyboard interface. Both advertise
     # these keycodes, so Input Remapper's fallback can pick the wrong one.
-    interfaces = [(caps, identity) for caps, identity in mouse_interfaces(group) if 17 in caps]
+    interfaces = mouse_interfaces(group)
     presets = {}
     for preset in folder.glob("*.json"):
-        mappings = json.loads(preset.read_text())
-        for mapping in mappings:
-            for event in mapping["input_combination"]:
-                if event["type"] == 1 and event["code"] in (56, 103, 105, 106, 108):
-                    candidates = [identity for caps, identity in interfaces
-                                  if event["code"] in caps.get(1, [])]
-                    if len(candidates) != 1:
-                        raise RuntimeError(f"Tartarus thumb keyboard interface unavailable or ambiguous for {event}")
-                    event["origin_hash"] = candidates[0]
-        presets[preset] = mappings
+        presets[preset] = bind_keypad_thumb_inputs(json.loads(preset.read_text()), interfaces)
     for preset, mappings in presets.items():
         preset.write_text(json.dumps(mappings, indent=2))
+
+
+def bind_keypad_thumb_inputs(mappings, interfaces):
+    interfaces = [(caps, identity) for caps, identity in interfaces if 17 in caps]
+    for mapping in mappings:
+        for event in mapping["input_combination"]:
+            if event["type"] == 1 and event["code"] in (56, 103, 105, 106, 108):
+                candidates = [identity for caps, identity in interfaces
+                              if event["code"] in caps.get(1, [])]
+                if len(candidates) != 1:
+                    raise RuntimeError(f"Tartarus thumb keyboard interface unavailable or ambiguous for {event}")
+                event["origin_hash"] = candidates[0]
+    return mappings
+
+
+def tree_fingerprint(root):
+    digest = hashlib.sha256()
+    files = sorted(path for path in root.rglob("*") if path.is_file())
+    if not files:
+        raise RuntimeError(f"Empty Razer configuration: {root}")
+    for path in files:
+        digest.update(str(path.relative_to(root)).encode() + b"\0")
+        digest.update(path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def process_identity(pid, proc=Path("/proc")):
+    # comm may contain spaces and parentheses; starttime is field 22 after it.
+    fields = (proc / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+    return {"pid": int(pid), "start_ticks": int(fields[19])}
+
+
+def daemon_identity():
+    def query(method):
+        value = run("busctl", "--system", "call", "org.freedesktop.DBus",
+                    "/org/freedesktop/DBus", "org.freedesktop.DBus", method,
+                    "s", "inputremapper.Control")
+        return json.loads(value.split(" ", 1)[1])
+
+    owner = query("GetNameOwner")
+    pid = query("GetConnectionUnixProcessID")
+    children = (Path("/proc") / str(pid) / "task" / str(pid) / "children").read_text().split()
+    result = {
+        "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+        "owner": owner,
+        "process": process_identity(pid),
+        "children": sorted((process_identity(child) for child in children), key=lambda item: item["pid"]),
+    }
+    if owner != query("GetNameOwner"):
+        raise RuntimeError("Input Remapper restarted while checking its identity")
+    return result
+
+
+def physical_device_identities(devices, sys_input=Path("/sys/class/input"), dev_input=Path("/dev/input")):
+    identities = {kind: [] for kind in devices}
+    for event in sorted(sys_input.glob("event*")):
+        physical = (event / "device").resolve()
+        if "virtual" in physical.parts:
+            continue
+        try:
+            group = (event / "device/name").read_text().strip()
+        except FileNotFoundError:
+            continue
+        for kind, expected in devices.items():
+            if group != expected:
+                continue
+            stat = (dev_input / event.name).stat()
+            identities[kind].append({
+                "event": event.name, "sysfs": str(physical),
+                "rdev": stat.st_rdev, "inode": stat.st_ino,
+            })
+    if any(not entries for entries in identities.values()):
+        raise RuntimeError("A connected Razer device has no physical input interfaces")
+    return identities
+
+
+def runtime_snapshot(source, state, config, manifest, name):
+    if selected(state, manifest) != name:
+        raise RuntimeError("The selected Razer profile has changed")
+    applied = json.loads((state / "applied.json").read_text())
+    transaction = config.resolve(strict=True)
+    devices = connected(manifest, run("input-remapper-control", "--list-devices").splitlines())
+    if (not devices or applied["profile"] != name or applied["devices"] != devices
+            or Path(applied["config"]) != transaction):
+        raise RuntimeError("The published Razer transaction is not the selected connected profile")
+    daemon = daemon_identity()
+    physical = physical_device_identities(devices)
+    source_digest = tree_fingerprint(source)
+    if tree_fingerprint(transaction / "source") != source_digest:
+        raise RuntimeError("The Razer profile source has changed")
+    expected_config = {"version": "2.2.0", "autoload": dict.fromkeys(devices.values(), name)}
+    if json.loads((transaction / "config.json").read_text()) != expected_config:
+        raise RuntimeError("The published Input Remapper configuration has changed")
+    for kind, group in devices.items():
+        raw = (source / "presets" / manifest["devices"][kind] / f"{name}.json").read_text()
+        expected = json.loads(raw.replace("razer_hypershift", f"razer_hypershift_{transaction.name}"))
+        if kind == "mouse":
+            expected = bind_mouse_inputs(expected, mouse_interfaces(group))
+        elif kind == "keypad":
+            expected = bind_keypad_thumb_inputs(expected, mouse_interfaces(group))
+        if json.loads((transaction / "presets" / group / f"{name}.json").read_text()) != expected:
+            raise RuntimeError(f"The published Razer preset has changed for {group}")
+        injector = bus("get_state", "s", group)
+        if ((expected and injector != 's "RUNNING"')
+                or (not expected and injector not in ('s "STOPPED"', 's "UNKNOWN"'))):
+            raise RuntimeError(f"Razer injector state needs reconciliation for {group}: {injector}")
+    transaction_digest = tree_fingerprint(transaction)
+    if (daemon != daemon_identity() or physical != physical_device_identities(devices)
+            or devices != connected(manifest, run("input-remapper-control", "--list-devices").splitlines())):
+        raise RuntimeError("Razer devices or injectors changed while checking the active profile")
+    return {
+        "schema": 1, "profile": name, "config": str(transaction), "devices": devices,
+        "source_sha256": source_digest, "transaction_sha256": transaction_digest,
+        "daemon": daemon, "physical": physical,
+    }
+
+
+def record_runtime(source, state, config, manifest, name):
+    snapshot = runtime_snapshot(source, state, config, manifest, name)
+    pending = state / "runtime.new"
+    pending.write_text(json.dumps(snapshot, indent=2) + "\n")
+    os.replace(pending, state / "runtime.json")
+
+
+def reapply_is_current(source, state, config, manifest, name):
+    # An old success record has no daemon/device identity. Never infer one:
+    # only a receipt captured after a verified application can authorize a skip.
+    try:
+        receipt = json.loads((state / "runtime.json").read_text())
+        return receipt == runtime_snapshot(source, state, config, manifest, name)
+    except (OSError, ValueError, KeyError, IndexError, RuntimeError, subprocess.SubprocessError):
+        return False
 
 
 def apply(source, state, manifest, name, hardware, attempts):
@@ -296,6 +419,9 @@ def execute(args):
     previous = selected(args.state, manifest)
     if args.command == "reapply-profile":
         name = previous
+        if reapply_is_current(args.source, args.state, args.config, manifest, name):
+            print(f"{name} (already active; input devices unchanged)")
+            return
     rollback_source = args.config.resolve() / "source"
     if not (rollback_source / "manifest.json").exists():
         rollback_source = args.source
@@ -314,6 +440,13 @@ def execute(args):
     temporary = args.state / "current.new"
     temporary.write_text(name + "\n")
     os.replace(temporary, args.state / "current")
+    try:
+        record_runtime(args.source, args.state, args.config, manifest, name)
+    except (OSError, ValueError, KeyError, IndexError, RuntimeError, subprocess.SubprocessError) as error:
+        # The profile is already applied. Missing identity evidence must prevent
+        # the next skip, not roll back working input or leave a stale receipt.
+        (args.state / "runtime.json").unlink(missing_ok=True)
+        print(f"Razer runtime receipt unavailable: {error}", file=sys.stderr)
     print(name)
 
 
