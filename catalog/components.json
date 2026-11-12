@@ -710,14 +710,16 @@
       "codex"
     ],
     "startup": [],
-    "effects": [],
+    "effects": [
+      "Registers codex:// links with the installed ChatGPT desktop app on NixOS without managing application preferences."
+    ],
     "state_locations": [
       "~/.codex (application-owned; not declaratively managed)"
     ],
     "installed_locations": [],
     "disable": "Remove or disable this component in modules/home/codex.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Check codex --version and platform command resolution; confirm user preferences are untouched.",
+      "procedure": "Check codex --version and platform command resolution; confirm user preferences are untouched. On NixOS, verify x-scheme-handler/codex resolves to chatgpt.desktop and the managed mimeapps.list remains a symlink after launching ChatGPT and applying the host configuration again.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },
@@ -820,7 +822,8 @@
     ],
     "effects": [
       "Preserves the existing GNOME Libsecret credential backend across Plasma and Niri sessions; separate web apps retain their explicit backend.",
-      "Imports the active Plasma session version and full-session marker so external links use the current KDE browser handler; clears stale KDE markers when switching desktops."
+      "Imports the active Plasma session version and full-session marker so external links use the current KDE browser handler; clears stale KDE markers when switching desktops.",
+      "Skips repeated Linux protocol registration when the app already owns the scheme, preserving the managed MIME symlink and existing Home Manager backups."
     ],
     "state_locations": [
       "~/.config/ChatGPT",
@@ -829,7 +832,7 @@
     "installed_locations": [],
     "disable": "Remove or disable this component in packages/chatgpt-desktop.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Run watcher, bundled-copy and supervisor tests, then open the actual app and verify native Wayland scaling, session handoff and writable plugin staging. Verify KDE session markers reach the launched app, clear on a Niri handoff, and an external HTTPS link opens the configured Chrome browser.",
+      "procedure": "Run watcher, bundled-copy and supervisor tests, then open the actual app and verify native Wayland scaling, session handoff and writable plugin staging. Verify KDE session markers reach the launched app, clear on a Niri handoff, and an external HTTPS link opens the configured Chrome browser. Run the source-bound protocol registration tests, then start the packaged app with codex:// already registered and confirm the MIME symlink and older backup remain unchanged. Verify missing registration still succeeds and another full host activation does not hit a MIME backup collision.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },

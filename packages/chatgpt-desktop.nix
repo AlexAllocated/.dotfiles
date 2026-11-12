@@ -76,6 +76,9 @@ pkgs.stdenvNoCC.mkDerivation {
     # Nix store modes must not make mutable bundled-plugin staging copies read-only.
     python ${./chatgpt-desktop/patch-bundled-copy.py} app-source/.vite/build/main-*.js
     cp ${./chatgpt-desktop/bundled-copy.cjs} app-source/.vite/build/bundled-copy.cjs
+    # A repeated xdg-mime write replaces Home Manager's MIME symlink, even
+    # when the scheme already belongs to this app. Preserve correct mappings.
+    python ${./chatgpt-desktop/patch-protocol-registration.py} app-source/.vite/build/bootstrap-*.js
     asar pack app-source usr/lib/chatgpt/resources/app.asar --unpack-dir node_modules
   '';
 
@@ -115,6 +118,7 @@ pkgs.stdenvNoCC.mkDerivation {
     runHook preInstallCheck
     node ${../tests/chatgpt-watcher.cjs} "$out/lib/chatgpt/resources/app.asar.unpacked/node_modules/@parcel/watcher"
     node ${../tests/chatgpt-bundled-copy.cjs} app-source/.vite/build/main-*.js
+    node ${../tests/chatgpt-protocol-registration.cjs} app-source/.vite/build/bootstrap-*.js
     runHook postInstallCheck
   '';
 

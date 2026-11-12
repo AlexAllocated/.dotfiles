@@ -3512,6 +3512,11 @@
     "type": "source",
     "owner": "chatgpt-desktop"
   },
+  "packages/chatgpt-desktop/patch-protocol-registration.py": {
+    "source": "packages/chatgpt-desktop/patch-protocol-registration.py",
+    "type": "source",
+    "owner": "chatgpt-desktop"
+  },
   "packages/chatgpt-desktop.nix": {
     "source": "packages/chatgpt-desktop.nix",
     "type": "source",

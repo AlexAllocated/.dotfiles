@@ -1039,6 +1039,35 @@
     "anchor": "postPatch"
   },
   {
+    "id": "chatgpt-idempotent-protocol-registration",
+    "owner": "chatgpt-desktop",
+    "kind": "inline",
+    "source": "packages/chatgpt-desktop/patch-protocol-registration.py",
+    "source_paths": [
+      "packages/chatgpt-desktop/patch-protocol-registration.py",
+      "packages/chatgpt-desktop.nix",
+      "tests/chatgpt-protocol-registration.cjs",
+      "modules/home/codex.nix"
+    ],
+    "reason": "Avoid the Linux startup xdg-mime rewrite when ChatGPT already owns codex://; the unconditional vendor registration replaces the managed MIME symlink and collides with existing Home Manager backups.",
+    "upstream": {
+      "url": "https://developers.openai.com/docs/linux/linux-app",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "A selected vendor release that preserves an already-correct Linux protocol registration without rewriting mimeapps.list.",
+      "regression": "Build without this guard, run the source-bound protocol registration tests, start ChatGPT with codex:// already registered, verify the MIME symlink and existing backup remain unchanged, then successfully activate the complete host configuration again.",
+      "requires_live": true
+    },
+    "classification": "supported",
+    "review_state": "required",
+    "enabled": "applied by the ChatGPT package postPatch phase",
+    "last_reviewed": null,
+    "evidence": "Installed startup exec trace invokes xdg-mime default chatgpt.desktop x-scheme-handler/codex unconditionally. Guard matches exactly one reviewed vendor registration and rejects missing or duplicate source matches; live patched restart remains required.",
+    "review_surfaces": []
+  },
+  {
     "id": "battlenet-proton-pin",
     "owner": "battlenet",
     "kind": "pin",

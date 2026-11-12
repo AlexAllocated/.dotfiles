@@ -62,6 +62,13 @@ in
       else
         toolsets.agent;
 
+    # Keep the desktop app's URI registration in the managed MIME file. The
+    # package also avoids rewriting an already-correct registration at startup.
+    xdg.mimeApps = lib.mkIf (cfg.profile == "nixos-desktop") {
+      associations.added."x-scheme-handler/codex" = [ "chatgpt.desktop" ];
+      defaultApplications."x-scheme-handler/codex" = [ "chatgpt.desktop" ];
+    };
+
     home.sessionVariables = lib.mkMerge [
       (lib.optionalAttrs (cfg.isWsl || cfg.profile == "nixos-desktop") {
         # The optional Linux CLI keeps private Linux state. Windows Desktop owns
