@@ -39,6 +39,26 @@ class Tests(unittest.TestCase):
         self.assertIsNone(self.environment("DISPLAY=:not-a-number"))
         self.assertIsNone(self.environment("WAYLAND_DISPLAY=wayland-1"))
 
+    def test_plasma_browser_handler_receives_current_kde_session(self):
+        env = self.environment(
+            "DISPLAY=:0\nXDG_CURRENT_DESKTOP=KDE\nKDE_FULL_SESSION=true\nKDE_SESSION_VERSION=6"
+        )
+        self.assertEqual(env["XDG_CURRENT_DESKTOP"], "KDE")
+        self.assertEqual(env["KDE_FULL_SESSION"], "true")
+        self.assertEqual(env["KDE_SESSION_VERSION"], "6")
+
+    def test_niri_handoff_clears_inherited_kde_browser_selection(self):
+        run = Mock(side_effect=[
+            SimpleNamespace(returncode=0),
+            SimpleNamespace(stdout="DISPLAY=:1\nXDG_CURRENT_DESKTOP=niri"),
+        ])
+        env = supervisor.desktop_environment(
+            {"KDE_FULL_SESSION": "true", "KDE_SESSION_VERSION": "6"}, run, lambda _: True,
+        )
+        self.assertEqual(env["XDG_CURRENT_DESKTOP"], "niri")
+        self.assertNotIn("KDE_FULL_SESSION", env)
+        self.assertNotIn("KDE_SESSION_VERSION", env)
+
     def test_unavailable_user_manager_is_retried(self):
         run = Mock(side_effect=subprocess.TimeoutExpired("systemctl", 5))
         self.assertIsNone(supervisor.desktop_environment({}, run))

@@ -819,7 +819,8 @@
       "chatgpt-desktop.service"
     ],
     "effects": [
-      "Preserves the existing GNOME Libsecret credential backend across Plasma and Niri sessions; separate web apps retain their explicit backend."
+      "Preserves the existing GNOME Libsecret credential backend across Plasma and Niri sessions; separate web apps retain their explicit backend.",
+      "Imports the active Plasma session version and full-session marker so external links use the current KDE browser handler; clears stale KDE markers when switching desktops."
     ],
     "state_locations": [
       "~/.config/ChatGPT",
@@ -828,7 +829,7 @@
     "installed_locations": [],
     "disable": "Remove or disable this component in packages/chatgpt-desktop.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Run watcher, bundled-copy and supervisor tests, then open the actual app and verify native Wayland scaling, session handoff and writable plugin staging.",
+      "procedure": "Run watcher, bundled-copy and supervisor tests, then open the actual app and verify native Wayland scaling, session handoff and writable plugin staging. Verify KDE session markers reach the launched app, clear on a Niri handoff, and an external HTTPS link opens the configured Chrome browser.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },
