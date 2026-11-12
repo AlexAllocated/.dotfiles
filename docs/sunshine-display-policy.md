@@ -8,42 +8,98 @@ the LG's power state; seamless switching during an existing stream is not promis
 
 ## NixOS
 
-`dotfiles.desktop.sunshine.mode = "adaptive"` pins Niri's virtual-output branch
-at `7fd585dd44ed67644977dd9561bb6e8b3837f8f7` and uses Sunshine's Wayland capture
-backend with NVIDIA encoding. The patch is not yet merged upstream. The regular
-Niri package and KMS/session capture modes remain available to other hosts.
+`dotfiles.desktop.sunshine.mode = "adaptive"` follows the active desktop. Plasma
+uses KWin's direct screencast protocol and PipeWire; Niri uses its Wayland capture
+backend. Both encode on NVIDIA and retain the existing Sunshine identity,
+certificates, and paired clients. The regular KMS/session modes remain available.
 
-`sunshine-display-policy.py` creates/resizes `Moonlight`, placed to the right of the
-active LG using its logical bounds, at global y=0 to match the output-follow
-service, or at the origin when headless. On disconnect
-it removes the virtual output if the LG is available, but retains it when it is
-the last output so the desktop stays usable headlessly. Idle startup does not
-create an extra screen when the LG is available. The old iPad dummy EDID is not used.
+### Plasma
 
-The virtual output uses 175% scaling. After a resolution, scale, or position change, the
-pre-stream hook briefly moves it one pixel and back to refresh Xwayland's output
-geometry. Otherwise X11 applications can retain the old desktop size and clamp
-clicks to its edges even while Niri and Sunshine show the new resolution. An
-unchanged reconnect does not repeat this refresh; physical LG placement is untouched.
+Plasma is Tracer's default. `sunshine-plasma-display-policy.py` starts a small
+Wayland client that holds `Virtual-Moonlight` independently of each capture
+stream. It creates no VNC server. Before encoder probing, the policy adds the
+client's requested mode, applies 175% scaling, and places the output at the LG's
+logical right edge or the origin when headless. It never changes the LG's mode,
+HDR setting, or scale.
 
-The adaptive launcher pins capture buffers to the NVIDIA render device, discovered
-by its kernel driver rather than a volatile device number. With no physical monitor,
-Sunshine's automatic selection otherwise falls back to `renderD128`, which can be
-the integrated GPU and cause incompatible capture buffers and a black stream.
-This profile requires exactly one NVIDIA render device and refuses ambiguous GPUs.
+While streaming, Moonlight becomes the primary output and KWin focuses it so
+the panel and new applications are available remotely. The policy restores the
+surviving physical output order on disconnect. Existing game windows are not
+forcibly relocated; use Plasma's window menu to move one to the streamed screen
+when the LG is also on. Turning the LG off lets KWin move its windows to the
+remaining display normally.
 
-Tracer also pins Niri's primary renderer to `/dev/dri/nvidia-render`, a udev alias
-matched by the NVIDIA driver. Automatic selection can choose the integrated GPU
-when the LG is off at login. In that case Niri cannot import Sunshine's NVIDIA
-capture buffers, and the stream connects with a black image. Pinning both sides
-avoids this dependency on monitor power and DRM probe order. This renderer choice
-takes effect at the next graphical-session start, not on configuration reload.
+On disconnect, the policy removes the virtual display if the LG is available.
+Otherwise it retains the last resolution so the desktop remains usable with the
+LG off. Deferred cleanup removes it when the LG returns, unless another stream
+has started. Restarting Sunshine does not shrink an existing headless desktop.
 
-Sunshine remains a system-managed service using the existing identity, certificates,
-and paired clients. Adaptive capture needs the Niri user session; unlike KMS, it
-does not provide greeter capture. The service waits for Niri and restarts when its
-socket disappears. Applying a new compositor build does not replace the running
-compositor: save work and restart the graphical session to activate it.
+Stock KWin's virtual output and screencast path are SDR. Tracer enables the local
+`dotfiles.compositors.plasmaHeadlessHdr` extension for `Virtual-Moonlight`: HDR/WCG
+output configuration, a real BT.2020/PQ 10-bit render target, and matching
+PipeWire format/color negotiation. The virtual profile uses a 203-nit reference
+white and 1000-nit peak. Sunshine must receive that HDR signal before it reports
+HDR to Moonlight. Ordinary SDR capture and physical output configuration remain
+available; setting an HDR label alone is not a successful test.
+
+The holder's installed desktop entry grants only its executable access to KWin's
+restricted screencast protocol. The active desktop keeps KWin permission checks
+enabled. Plasma uses its native shell, shortcuts, tray, authentication agent,
+and screenshot tool; Niri shell and Steam-recovery helpers are session-scoped.
+
+Capture negotiates its rendering path per receiver: HDR uses BT.2020/PQ 10-bit
+frames, while SDR receives an SDR rendering. HDR composition uses a floating-point
+intermediate and a final PQ conversion so translucent windows retain correct
+brightness. The memory-buffer fallback also preserves 10-bit pixels.
+
+Use matching HDR settings for simultaneous Moonlight clients. Sunshine shares
+one capture between them; mixing HDR and SDR clients in one concurrent session
+is still an upstream limitation. Separate connections and independent desktop
+screen-sharing captures can select their own format.
+
+### Niri
+
+The optional Niri session retains the pinned upstream source and local virtual
+output, input, and HDR extensions declared in `modules/nixos/compositors.nix` and
+`lib/niri-hdr-source.nix`. `sunshine-display-policy.py` creates/resizes `Moonlight`
+at 175% scaling with the same physical-display preservation and headless
+retention policy.
+
+After a resolution, scale, or position change, the Niri hook briefly moves the
+virtual output one pixel and back to refresh Xwayland's geometry. Otherwise X11
+applications can retain the old size and clamp clicks to its edges. An unchanged
+reconnect does not repeat this refresh.
+
+### GPU and session lifecycle
+
+The adaptive launcher pins capture buffers to the NVIDIA render device,
+discovered by kernel driver rather than a volatile device number. With no
+physical monitor, automatic selection can choose the integrated GPU and produce
+incompatible buffers or a black stream. This profile requires exactly one
+NVIDIA render device and refuses an ambiguous configuration.
+
+Tracer pins Niri's primary renderer to `/dev/dri/nvidia-render` and Plasma's DRM
+backend to `/dev/dri/nvidia-card`; both udev aliases match the NVIDIA driver.
+These choices take effect at the next graphical login.
+
+Sunshine remains a system service. Adaptive capture waits for the current
+Wayland session, selects its backend, and restarts when the compositor socket is
+replaced. It does not capture the SDDM greeter. Applying a package does not replace
+a running compositor: restart the graphical session to activate compositor
+changes. See [desktop-switcher.md](desktop-switcher.md) for switching and recovery.
+
+### Capture regression checks
+
+`tests/runtime/plasma-headless-smoke.py` starts a private KWin, D-Bus, PipeWire,
+and policy-only WirePlumber instance. Its native probe checks actual SDR/HDR
+pixels, transparent overlays and orientation, as well as virtual-output lifetime,
+resolution changes and disconnect retention. Its optional Sunshine probe uses
+private state and a loopback port to check NVIDIA DMA-BUF capture and NVENC.
+The test does not connect to the active desktop; provide package paths using its
+`--help` arguments and retain evidence under registered scratch storage.
+
+These isolated checks do not replace a live graphical handoff or Moonlight
+visual check. Physical LG power-cycle behavior also needs the monitor available.
 
 The local `niri-virtual-presentation-feedback.patch` reports presentation for
 visible surfaces after a virtual-output capture finishes rendering. It covers

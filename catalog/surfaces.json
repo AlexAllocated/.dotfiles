@@ -4902,5 +4902,71 @@
     "source": "wezterm-shell-integration.sh",
     "type": "source",
     "owner": "terminal"
+  },
+  "modules/nixos/compositors.nix::name = \"Plasma (Wayland)\";": {
+    "source": "modules/nixos/compositors.nix",
+    "type": "declaration",
+    "anchor": "name = \"Plasma (Wayland)\";",
+    "owner": "desktop-compositors"
+  },
+  "modules/nixos/desktop.nix::sunshinePlasmaDisplayPolicy = pkgs.writeShellApplication {": {
+    "source": "modules/nixos/desktop.nix",
+    "type": "declaration",
+    "anchor": "sunshinePlasmaDisplayPolicy = pkgs.writeShellApplication {",
+    "owner": "desktop-integration"
+  },
+  "modules/nixos/desktop.nix::name = \"sunshine-plasma-display-policy\";": {
+    "source": "modules/nixos/desktop.nix",
+    "type": "declaration",
+    "anchor": "name = \"sunshine-plasma-display-policy\";",
+    "owner": "desktop-integration"
+  },
+  "modules/nixos/desktop.nix::systemd.user.services.sunshine-plasma-virtual-output = lib.mkIf sunshineAdaptive {": {
+    "source": "modules/nixos/desktop.nix",
+    "type": "declaration",
+    "anchor": "systemd.user.services.sunshine-plasma-virtual-output = lib.mkIf sunshineAdaptive {",
+    "owner": "desktop-integration"
+  },
+  "packages/plasma-virtual-output.nix": {
+    "source": "packages/plasma-virtual-output.nix",
+    "type": "source",
+    "owner": "sunshine"
+  },
+  "packages/plasma-virtual-output.nix::version = \"<native value>\";": {
+    "source": "packages/plasma-virtual-output.nix",
+    "type": "declaration",
+    "anchor": "version = \"<native value>\";",
+    "owner": "sunshine"
+  },
+  "scripts/nixos/plasma-virtual-output.c": {
+    "source": "scripts/nixos/plasma-virtual-output.c",
+    "type": "source",
+    "owner": "sunshine"
+  },
+  "scripts/nixos/sunshine-plasma-display-policy.py": {
+    "source": "scripts/nixos/sunshine-plasma-display-policy.py",
+    "type": "source",
+    "owner": "sunshine"
+  },
+  "lib/kwin-headless-hdr.nix": {
+    "source": "lib/kwin-headless-hdr.nix",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
+  "lib/kwin-headless-hdr.nix::kwin.overrideAttrs (old: {": {
+    "source": "lib/kwin-headless-hdr.nix",
+    "type": "declaration",
+    "anchor": "kwin.overrideAttrs (old: {",
+    "owner": "desktop-compositors"
+  },
+  "patches/kwin-headless-hdr.patch": {
+    "source": "patches/kwin-headless-hdr.patch",
+    "type": "source",
+    "owner": "desktop-compositors"
+  },
+  "patches/sunshine-kwin-headless-hdr.patch": {
+    "source": "patches/sunshine-kwin-headless-hdr.patch",
+    "type": "source",
+    "owner": "sunshine"
   }
 }

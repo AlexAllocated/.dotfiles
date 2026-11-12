@@ -86,10 +86,11 @@ let
     exec ${systemctl} --user restart xdg-desktop-portal.service
   '';
 
-  mkExperimentalLauncher =
+  mkDesktopLauncher =
     {
       id,
       shell,
+      desktopNames,
       command,
       ...
     }:
@@ -97,9 +98,8 @@ let
       export DOTFILES_DESKTOP_SHELL=${lib.escapeShellArg shell}
       export PATH="/run/wrappers/bin:/run/current-system/sw/bin:$PATH"
 
-      # Mango does not stop its graphical targets on exit, and either
-      # compositor can be killed before cleaning its socket variables. Clear
-      # all of that state before this session starts and after it exits.
+      # A compositor can exit before cleaning its socket variables. Clear
+      # the previous session before starting any desktop, including Plasma.
       clear_session_state() {
         ${systemctl} --user stop \
           dotfiles-desktop-shell.service \
@@ -111,6 +111,8 @@ let
           DOTFILES_DESKTOP_SHELL \
           NIRI_SOCKET \
           MANGO_INSTANCE_SIGNATURE \
+          KWIN_DRM_DEVICES \
+          KWIN_DOTFILES_HDR_OUTPUT \
           WAYLAND_DISPLAY \
           DISPLAY \
           XDG_CURRENT_DESKTOP \
@@ -119,6 +121,18 @@ let
       }
 
       clear_session_state
+      unset NIRI_SOCKET MANGO_INSTANCE_SIGNATURE KWIN_DRM_DEVICES KWIN_DOTFILES_HDR_OUTPUT WAYLAND_DISPLAY DISPLAY
+      export XDG_CURRENT_DESKTOP=${lib.escapeShellArg (lib.replaceStrings [ ";" ] [ ":" ] desktopNames)}
+      export XDG_SESSION_TYPE=wayland
+      export XDG_SESSION_DESKTOP=${lib.escapeShellArg id}
+      ${lib.optionalString (shell == "plasma" && cfg.plasmaDrmDevice != null) ''
+        export KWIN_DRM_DEVICES=${lib.escapeShellArg cfg.plasmaDrmDevice}
+        ${systemctl} --user set-environment KWIN_DRM_DEVICES="$KWIN_DRM_DEVICES"
+      ''}
+      ${lib.optionalString (shell == "plasma" && cfg.plasmaHeadlessHdr) ''
+        export KWIN_DOTFILES_HDR_OUTPUT=Virtual-Moonlight
+        ${systemctl} --user set-environment KWIN_DOTFILES_HDR_OUTPUT="$KWIN_DOTFILES_HDR_OUTPUT"
+      ''}
 
       ${lib.optionalString (lib.attrByPath [ "dotfiles" "keyringUnlock" "enable" ] false config) ''
         # Unlock before Niri/shell startup can create an authentication prompt.
@@ -137,7 +151,10 @@ let
       ''}
 
       ${systemctl} --user set-environment \
-        DOTFILES_DESKTOP_SHELL=${lib.escapeShellArg shell}
+        DOTFILES_DESKTOP_SHELL=${lib.escapeShellArg shell} \
+        XDG_CURRENT_DESKTOP="$XDG_CURRENT_DESKTOP" \
+        XDG_SESSION_TYPE="$XDG_SESSION_TYPE" \
+        XDG_SESSION_DESKTOP="$XDG_SESSION_DESKTOP"
 
       # Persistent Sunshine belongs to the preceding seat session until its
       # KMS wrapper notices the logind handoff and exits. Starting the next
@@ -212,10 +229,10 @@ let
       wait "$compositor_pid"
     '';
 
-  mkExperimentalSession =
+  mkDesktopSession =
     spec:
     let
-      launcher = mkExperimentalLauncher spec;
+      launcher = mkDesktopLauncher spec;
     in
     pkgs.writeTextFile {
       name = "${spec.id}-wayland-session";
@@ -223,7 +240,7 @@ let
       text = ''
         [Desktop Entry]
         Name=${spec.name}
-        Comment=Experimental Wayland session managed by Alex's dotfiles
+        Comment=Wayland session managed by Alex's dotfiles
         Exec=${launcher}
         TryExec=${launcher}
         DesktopNames=${spec.desktopNames}
@@ -234,8 +251,16 @@ let
 
   niriCommand = "/run/current-system/sw/bin/niri-session";
   mangoCommand = "/run/current-system/sw/bin/mango";
+  plasmaCommand = "${pkgs.kdePackages.plasma-workspace}/libexec/plasma-dbus-run-session-if-needed ${pkgs.kdePackages.plasma-workspace}/bin/startplasma-wayland";
 
-  experimentalSessionSpecs = [
+  desktopSessionSpecs = [
+    {
+      id = "plasma";
+      name = "Plasma (Wayland)";
+      desktopNames = "KDE";
+      shell = "plasma";
+      command = plasmaCommand;
+    }
     {
       id = "niri-dms";
       name = "Niri + DMS";
@@ -258,26 +283,31 @@ let
       command = mangoCommand;
     }
   ];
-  experimentalSessions = map mkExperimentalSession experimentalSessionSpecs;
-  experimentalLaunchers = builtins.listToAttrs (
-    map (spec: lib.nameValuePair spec.id (mkExperimentalLauncher spec)) experimentalSessionSpecs
+  desktopSessions = map mkDesktopSession desktopSessionSpecs;
+  desktopLaunchers = builtins.listToAttrs (
+    map (spec: lib.nameValuePair spec.id (mkDesktopLauncher spec)) desktopSessionSpecs
   );
 
   desktopTargets = {
+    plasma = {
+      label = "Plasma (Wayland)";
+      command = desktopLaunchers.plasma;
+    };
     niri-noctalia = {
       label = "Niri + Noctalia";
-      command = experimentalLaunchers.niri-noctalia;
+      command = desktopLaunchers.niri-noctalia;
     };
     niri-dms = {
       label = "Niri + DMS";
-      command = experimentalLaunchers.niri-dms;
+      command = desktopLaunchers.niri-dms;
     };
     mango-noctalia = {
       label = "Mango + Noctalia";
-      command = experimentalLaunchers.mango-noctalia;
+      command = desktopLaunchers.mango-noctalia;
     };
   };
   desktopTargetOrder = [
+    "plasma"
     "niri-noctalia"
     "mango-noctalia"
     "niri-dms"
@@ -310,15 +340,16 @@ let
       mkdir -p "$state_root"
       rm -f "$switch_request_file"
 
-      target=niri-noctalia
+      target=${lib.escapeShellArg cfg.defaultTarget}
       if [[ -r "$selection_file" ]]; then
         target="$(<"$selection_file")"
       fi
       case "$target" in
         ${lib.concatStringsSep " | " desktopTargetOrder}) ;;
         *)
-          printf 'Ignoring invalid desktop target %q; falling back to Niri + Noctalia.\n' "$target" >&2
-          target=niri-noctalia
+          printf 'Ignoring invalid desktop target %q; using the configured default %s.\n' \
+            "$target" ${lib.escapeShellArg cfg.defaultTarget} >&2
+          target=${lib.escapeShellArg cfg.defaultTarget}
           ;;
       esac
 
@@ -476,7 +507,7 @@ let
         desktop-switch TARGET       switch immediately
         desktop-switch --next TARGET
                                     select TARGET without ending this session
-        desktop-switch --restart    restart the selected desktop
+        desktop-switch --restart    restart the current desktop
         desktop-switch --status     show current and selected desktops
         desktop-switch --list       list targets
 
@@ -500,8 +531,12 @@ let
         esac
       }
 
-      selected=niri-noctalia
+      selected=${lib.escapeShellArg cfg.defaultTarget}
       [[ ! -r "$selection_file" ]] || selected="$(<"$selection_file")"
+      case "$selected" in
+        ${lib.concatStringsSep " | " desktopTargetOrder}) ;;
+        *) selected=${lib.escapeShellArg cfg.defaultTarget} ;;
+      esac
       current="''${DOTFILES_DESKTOP_TARGET:-}"
       if [[ -z "$current" ]]; then
         current="$(systemctl --user show-environment \
@@ -535,7 +570,7 @@ let
           immediate=0
           ;;
         --restart)
-          target="$(canonicalize "''${current:-$selected}")" || target=niri-noctalia
+          target="$(canonicalize "''${current:-$selected}")" || target=${lib.escapeShellArg cfg.defaultTarget}
           immediate=1
           ;;
         --*)
@@ -610,7 +645,22 @@ let
 in
 {
   options.dotfiles.compositors = {
+    defaultTarget = lib.mkOption {
+      type = lib.types.enum desktopTargetOrder;
+      default = "niri-noctalia";
+      example = "plasma";
+      description = "Desktop used when no valid persistent choice exists. Explicit desktop-switch choices remain selected across logins.";
+    };
+
+    plasmaDrmDevice = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "^/dev/dri/[A-Za-z0-9/_-]+$");
+      default = null;
+      example = "/dev/dri/nvidia-card";
+      description = "Optional DRM device for Plasma's compositor, including monitor-off startup. Null uses KWin's automatic GPU selection.";
+    };
+
     experimentalHdr = lib.mkEnableOption "experimental Niri color management and negotiated headless Sunshine HDR capture";
+    plasmaHeadlessHdr = lib.mkEnableOption "experimental KWin virtual output and PipeWire HDR capture";
 
     user = lib.mkOption {
       type = lib.types.strMatching "^[a-z_][a-z0-9_-]*$";
@@ -624,12 +674,29 @@ in
   };
 
   config = {
+    nixpkgs.overlays = lib.optional cfg.plasmaHeadlessHdr (
+      _final: prev: {
+        kdePackages = prev.kdePackages.overrideScope (
+          _kfinal: kprev: {
+            kwin = import ../../lib/kwin-headless-hdr.nix { kwin = kprev.kwin; };
+          }
+        );
+      }
+    );
     assertions = [
       {
         assertion = !cfg.experimentalHdr || config.dotfiles.desktop.sunshine.mode == "adaptive";
         message = "Experimental Niri HDR currently requires adaptive Sunshine mode.";
       }
+      {
+        assertion = !cfg.plasmaHeadlessHdr || config.dotfiles.desktop.sunshine.mode == "adaptive";
+        message = "Experimental Plasma headless HDR requires adaptive Sunshine mode.";
+      }
     ];
+    # Plasma owns its shell, global shortcuts, polkit agent and KDE portals.
+    # The managed launcher supplies the same clean session boundary as Niri.
+    services.desktopManager.plasma6.enable = true;
+
     programs = {
       niri = {
         enable = true;
@@ -712,7 +779,7 @@ in
       [
         desktopDispatcherSession
       ]
-      ++ experimentalSessions
+      ++ desktopSessions
     );
 
     # Niri discovers this on PATH and starts it on demand for Steam, Discord,

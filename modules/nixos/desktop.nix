@@ -534,7 +534,8 @@ let
           ++ [
             ../../patches/sunshine-linux-kms-connector-and-stream-hook.patch
           ]
-          ++ lib.optional config.dotfiles.compositors.experimentalHdr ../../patches/sunshine-niri-hdr-capture.patch;
+          ++ lib.optional config.dotfiles.compositors.experimentalHdr ../../patches/sunshine-niri-hdr-capture.patch
+          ++ lib.optional config.dotfiles.compositors.plasmaHeadlessHdr ../../patches/sunshine-kwin-headless-hdr.patch;
         nativeBuildInputs = (oldAttrs.nativeBuildInputs or [ ]) ++ [ pkgs.python3 ];
         postPatch =
           (oldAttrs.postPatch or "")
@@ -543,6 +544,9 @@ let
           ''
           + lib.optionalString config.dotfiles.compositors.experimentalHdr ''
             python ${../../tests/sunshine-hdr.py} . ${../../tests/sunshine-patch.py}
+          ''
+          + lib.optionalString config.dotfiles.compositors.plasmaHeadlessHdr ''
+            python ${../../tests/sunshine-kwin.py} . ${../../tests/sunshine-patch.py}
           '';
       });
   mkChromeWebApp =
@@ -1081,6 +1085,23 @@ let
       exec ${pkgs.python3}/bin/python3 ${../../scripts/nixos/sunshine-display-policy.py} "$@"
     '';
   };
+  plasmaVirtualOutput = pkgs.callPackage ../../packages/plasma-virtual-output.nix { };
+  sunshinePlasmaDisplayPolicy = pkgs.writeShellApplication {
+    name = "sunshine-plasma-display-policy";
+    runtimeInputs = [
+      pkgs.systemd
+      pkgs.kdePackages.libkscreen
+    ];
+    text = ''
+      exec ${pkgs.python3}/bin/python3 ${../../scripts/nixos/sunshine-plasma-display-policy.py} "$@"
+    '';
+  };
+  sunshineAdaptiveConfig = (pkgs.formats.keyValue { }).generate "sunshine-adaptive.conf" (
+    builtins.removeAttrs config.services.sunshine.settings [
+      "output_name"
+      "capture"
+    ]
+  );
   sunshineAdaptiveLauncher = pkgs.writeShellApplication {
     name = "sunshine-adaptive-launch";
     runtimeInputs = [
@@ -1090,35 +1111,58 @@ let
     text = ''
       export SUNSHINE_SELECTED_OUTPUT_FILE="$RUNTIME_DIRECTORY/selected-output"
       export SUNSHINE_PHYSICAL_OUTPUTS=${lib.escapeShellArg (lib.concatStringsSep " " sunshineFallbackConnectors)}
-      export SUNSHINE_STREAM_START_COMMAND=${lib.getExe sunshineDisplayPolicy}
-      export SUNSHINE_STREAM_STOP_COMMAND="${lib.getExe sunshineDisplayPolicy} stop"
+      export SUNSHINE_PLASMA_HDR=${if config.dotfiles.compositors.plasmaHeadlessHdr then "1" else "0"}
       while true; do
-        unset WAYLAND_DISPLAY NIRI_SOCKET
+        unset WAYLAND_DISPLAY NIRI_SOCKET DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
         while IFS= read -r entry; do
           case "$entry" in
-            WAYLAND_DISPLAY=* | NIRI_SOCKET=* | DISPLAY=* | XDG_CURRENT_DESKTOP=*) export "''${entry?}" ;;
+            WAYLAND_DISPLAY=* | NIRI_SOCKET=* | DISPLAY=* | XDG_CURRENT_DESKTOP=* | XDG_SESSION_TYPE=*) export "''${entry?}" ;;
           esac
         done < <(systemctl --user show-environment)
-        if [[ -n "''${NIRI_SOCKET:-}" && -S "$NIRI_SOCKET" ]] \
-          && ${lib.getExe sunshineDisplayPolicy} idle; then
-          break
+        policy=""
+        capture=""
+        socket="''${WAYLAND_DISPLAY:-}"
+        [[ "$socket" = /* ]] || socket="$XDG_RUNTIME_DIR/$socket"
+        case ":''${XDG_CURRENT_DESKTOP:-}:" in
+          *:KDE:*)
+            policy=${lib.getExe sunshinePlasmaDisplayPolicy}
+            capture=kwin
+            ;;
+          *:niri:*)
+            if [[ -n "''${NIRI_SOCKET:-}" && -S "$NIRI_SOCKET" ]]; then
+              policy=${lib.getExe sunshineDisplayPolicy}
+              capture=wlr
+            fi
+            ;;
+        esac
+        if [[ -n "$policy" && -S "$socket" ]]; then
+          if "$policy" idle; then
+            break
+          fi
         fi
         sleep 2
       done
+      export SUNSHINE_STREAM_START_COMMAND="$policy"
+      export SUNSHINE_STREAM_STOP_COMMAND="$policy stop"
       runtime_config="$RUNTIME_DIRECTORY/sunshine.conf"
-      install -m 0600 ${sunshineKmsConfig} "$runtime_config"
+      install -m 0600 ${sunshineAdaptiveConfig} "$runtime_config"
       render_node="$(${lib.getExe sunshineDisplayPolicy} render-node)"
       printf 'Pinning Sunshine capture to NVIDIA render node %s\n' "$render_node"
-      printf '\nadapter_name = %s\n' "$render_node" >> "$runtime_config"
-      printf '\noutput_name = %s\n' "$(<"$SUNSHINE_SELECTED_OUTPUT_FILE")" >> "$runtime_config"
-      socket="$NIRI_SOCKET"
+      {
+        printf '\ncapture = %s\n' "$capture"
+        printf '\nadapter_name = %s\n' "$render_node"
+        printf '\noutput_name = %s\n' "$(<"$SUNSHINE_SELECTED_OUTPUT_FILE")"
+      } >> "$runtime_config"
+      socket_identity="$(stat -Lc '%d:%i' "$socket")"
       ${lib.getExe config.services.sunshine.package} "$runtime_config" &
       child=$!
       cleanup() { kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; }
       trap cleanup EXIT
       trap 'exit 0' TERM INT
       while kill -0 "$child" 2>/dev/null; do
-        [[ -S "$socket" ]] || exit 75
+        # A new compositor can reuse the same socket name. Its inode still
+        # changes, so never keep a capture connection from the previous session.
+        [[ -S "$socket" && "$(stat -Lc '%d:%i' "$socket" 2>/dev/null || true)" == "$socket_identity" ]] || exit 75
         sleep 2
       done
       wait "$child"
@@ -1976,6 +2020,19 @@ in
           ConditionEnvironment = "XDG_CURRENT_DESKTOP=KDE";
         };
 
+    # The protocol object owns KWin's virtual output. Keep it alive separately
+    # from each Sunshine capture stream so reconnects retain the desktop.
+    systemd.user.services.sunshine-plasma-virtual-output = lib.mkIf sunshineAdaptive {
+      description = "Persistent Plasma virtual display for Moonlight";
+      partOf = [ "graphical-session.target" ];
+      unitConfig.ConditionEnvironment = "XDG_CURRENT_DESKTOP=KDE";
+      serviceConfig = {
+        ExecStart = lib.getExe plasmaVirtualOutput;
+        Restart = "on-failure";
+        RestartSec = 2;
+      };
+    };
+
     # A single system-owned unit remains alive while SDDM and the selectable
     # Wayland compositors trade DRM master. It still runs as Alex and reuses
     # the existing ~/.config/sunshine pairing state; only the KMS capture and
@@ -2027,6 +2084,9 @@ in
         ];
         RuntimeDirectory = "sunshine";
         RuntimeDirectoryMode = "0700";
+        # User cleanup workers can outlive this service. Keep their shared
+        # lock inode stable across daemon restarts; /run is cleared at boot.
+        RuntimeDirectoryPreserve = "yes";
         ExecStart = lib.getExe (if sunshineAdaptive then sunshineAdaptiveLauncher else sunshineKmsLauncher);
         Restart = "always";
         RestartSec = 5;
@@ -2289,6 +2349,7 @@ in
       obs-studio-plugins.obs-vkcapture
       papers
       pciutils
+      plasmaVirtualOutput
       (plex-desktop.override {
         extraEnv = {
           QT_QPA_PLATFORM = "xcb";

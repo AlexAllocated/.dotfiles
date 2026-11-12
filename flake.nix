@@ -139,6 +139,7 @@
             python3 -m unittest discover -s tests -p 'test_release_updates.py'
             python3 -m unittest discover -s tests -p 'test_unreal_engine.py'
             python3 -m unittest discover -s tests -p 'test_sunshine_display_policy.py'
+            python3 -m unittest discover -s tests -p 'test_sunshine_plasma_display_policy.py'
             python3 -m unittest discover -s tests -p 'test_wine_display_dpi.py'
             python3 -m unittest discover -s tests -p 'test_wine_session.py'
             python3 -m unittest discover -s tests -p 'test_wine_display_topology.py'
@@ -539,6 +540,7 @@
                 export PYTHONDONTWRITEBYTECODE=1
                 python -m unittest discover -s ${self}/tests -p 'test_obs_migration.py'
                 python -m unittest discover -s ${self}/tests -p 'test_sunshine_display_policy.py'
+                python -m unittest discover -s ${self}/tests -p 'test_sunshine_plasma_display_policy.py'
                 touch "$out"
               '';
           home-module-api = mkModuleApiCheck pkgs pkgs.stdenv.hostPlatform.system;

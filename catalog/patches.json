@@ -2174,5 +2174,66 @@
     "last_reviewed": "2026-11-08",
     "evidence": "Official archive checksum verified. Battle.net and WoW launch natively; WoW submits a 10-bit PQ/BT.2020 swapchain with a committed HDR image description. Isolated DXGI query auto-detects HDR. Physical LG/hotplug acceptance remains pending.",
     "review_surfaces": []
+  },
+  {
+    "id": "patch-kwin-headless-hdr",
+    "owner": "desktop-compositors",
+    "kind": "local",
+    "source": "patches/kwin-headless-hdr.patch",
+    "source_paths": [
+      "patches/kwin-headless-hdr.patch",
+      "lib/kwin-headless-hdr.nix",
+      "modules/nixos/compositors.nix",
+      "tests/runtime/plasma-headless-smoke.py",
+      "tests/runtime/plasma-capture-probe.c",
+      "tests/runtime/plasma-capture-probe.nix"
+    ],
+    "reason": "Opt-in HDR/WCG for the dedicated Moonlight virtual output, gamma-correct GPU composition and BT.2020/PQ 10-bit PipeWire capture with real SDR fallback; physical capture retains its existing behavior.",
+    "upstream": {
+      "url": "https://invent.kde.org/plasma/kwin",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "A selected upstream target that preserves this behavior without the local patch.",
+      "regression": "Build the selected KWin target; run isolated output-lifetime, mode/scale and PQ pixel tests with HDR and SDR clients. Verify headless NVIDIA capture plus Moonlight HDR visual highlights on the actual desktop, preserve physical settings, and switch both directions between Plasma and Niri. Repeat on an unpatched target before removing.",
+      "requires_live": true
+    },
+    "classification": "experimental",
+    "review_state": "required",
+    "enabled": "Conditional native configuration; runtime acceptance recorded separately.",
+    "last_reviewed": null,
+    "evidence": "Isolated NVIDIA runtime passes actual HDR white/highlight, gamma-correct alpha, SDR fallback, orientation, resize/lifetime and Sunshine DMA-BUF HEVC/AV1 HDR. Native DRM-session and client visual acceptance remain separate.",
+    "review_surfaces": [
+      "lib/kwin-headless-hdr.nix::kwin.overrideAttrs (old: {"
+    ]
+  },
+  {
+    "id": "patch-sunshine-kwin-headless-hdr",
+    "owner": "sunshine",
+    "kind": "local",
+    "source": "patches/sunshine-kwin-headless-hdr.patch",
+    "source_paths": [
+      "patches/sunshine-kwin-headless-hdr.patch",
+      "modules/nixos/desktop.nix",
+      "tests/sunshine-kwin.py"
+    ],
+    "reason": "Keep explicit KWin capture selection exact across output loss/reappearance, request HDR only for HDR clients/encoders, safely reinitialize after size/color changes, and describe the negotiated Moonlight HDR profile using its actual 1000-nit peak.",
+    "upstream": {
+      "url": "https://github.com/LizardByte/Sunshine",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "A selected upstream target that preserves this behavior without the local patch.",
+      "regression": "Compile tests/sunshine-kwin.py against actual patched source alongside existing KMS/Niri harnesses, build Sunshine and verify lost-target refusal, default capture, confirmed BT.2020/PQ 10-bit NVENC and client visual output. Repeat without this patch on a removal candidate.",
+      "requires_live": true
+    },
+    "classification": "experimental",
+    "review_state": "required",
+    "enabled": "Conditional native configuration; runtime acceptance recorded separately.",
+    "last_reviewed": null,
+    "evidence": "Compiled source-bound tests and isolated SDR/HDR DMA-BUF encoder probes pass. Live desktop/client acceptance remains separate.",
+    "review_surfaces": []
   }
 ]

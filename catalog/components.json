@@ -1006,8 +1006,8 @@
   },
   {
     "id": "desktop-compositors",
-    "name": "Niri, Mango and Noctalia sessions",
-    "purpose": "Provide selectable Wayland sessions, shell lifecycle, polkit, tray integration, portal readiness, output following and compositor key bindings.",
+    "name": "Plasma, Niri and Mango sessions",
+    "purpose": "Provide selectable Wayland sessions with Plasma as Tracer default and Niri plus Noctalia retained, session-scoped shell lifecycle, polkit, tray integration, portals, output following and compositor key bindings.",
     "capability": "desktop",
     "platforms": [
       "nixos",
@@ -1036,7 +1036,9 @@
       "patches/niri-experimental-hdr.patch",
       "patches/smithay-experimental-hdr.patch",
       "patches/niri-pointer-confinement-overlays.patch",
-      "patches/niri-disable-pointer-confinement.patch"
+      "patches/niri-disable-pointer-confinement.patch",
+      "patches/kwin-headless-hdr.patch",
+      "lib/kwin-headless-hdr.nix"
     ],
     "owns": [
       "modules/home/compositors.nix",
@@ -1059,7 +1061,9 @@
       "patches/niri-experimental-hdr.patch",
       "patches/smithay-experimental-hdr.patch",
       "patches/niri-pointer-confinement-overlays.patch",
-      "patches/niri-disable-pointer-confinement.patch"
+      "patches/niri-disable-pointer-confinement.patch",
+      "patches/kwin-headless-hdr.patch",
+      "lib/kwin-headless-hdr.nix"
     ],
     "commands": [
       "desktop-switch",
@@ -1075,13 +1079,14 @@
     "effects": [
       "Niri excludes the Wine tray helper from pointer hit testing while leaving normal floating windows interactive above fullscreen games.",
       "Adaptive Niri lets a confined game cursor enter overlapping windows while retaining surface boundaries, explicit confinement regions and camera pointer locks.",
-      "Tracer disables visible-cursor confinement globally so games cannot trap the cursor, while intentional locked-pointer camera movement remains available."
+      "Tracer disables visible-cursor confinement globally so games cannot trap the cursor, while intentional locked-pointer camera movement remains available.",
+      "Plasma owns its native shell and desktop helpers; custom Noctalia/DMS, tray, screenshot and Niri output helpers are scoped to their matching sessions. Explicit desktop selections persist across logins."
     ],
     "state_locations": [],
     "installed_locations": [],
     "disable": "Remove or disable this component in modules/home/compositors.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Build both compositor packages; verify session switching, portals, tray icons, fullscreen/floating input, output scaling and screen sharing on the actual desktop. Verify Noctalia CPU/GPU temperatures remain visible with visualization = none and show_value = true, plugin auto-updates remain disabled with auto_update = none, and config validation reports no migration warnings. Verify the mapped Wine tray helper never takes mouse focus or interrupts confined game pointer motion, while ordinary floating windows remain clickable. Verify a native Wayland game cursor can enter and drag an overlapping video window, can leave the game boundary when disable-pointer-confinement is enabled, and still supports locked camera movement. Test partially visible games and floating windows, and confirm that reloading the policy releases active confinement. Package activation alone is not proof that the running compositor changed.",
+      "procedure": "Build both compositor packages; verify session switching, portals, tray icons, fullscreen/floating input, output scaling and screen sharing on the actual desktop. Verify Noctalia CPU/GPU temperatures remain visible with visualization = none and show_value = true, plugin auto-updates remain disabled with auto_update = none, and config validation reports no migration warnings. Verify the mapped Wine tray helper never takes mouse focus or interrupts confined game pointer motion, while ordinary floating windows remain clickable. Verify a native Wayland game cursor can enter and drag an overlapping video window, can leave the game boundary when disable-pointer-confinement is enabled, and still supports locked camera movement. Test partially visible games and floating windows, and confirm that reloading the policy releases active confinement. Package activation alone is not proof that the running compositor changed. Verify stock Plasma starts without Noctalia/DMS or Niri-only helpers, default and persistent session choices work, and switching back to Niri retains its configuration.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },
@@ -1364,7 +1369,7 @@
   {
     "id": "sunshine",
     "name": "Sunshine remote desktop and display policy",
-    "purpose": "Stream the workstation with persistent KMS or adaptive capture, stable connector selection and session hooks that manage display transitions.",
+    "purpose": "Stream the workstation with persistent KMS or session-aware adaptive Niri/KWin capture, exact output selection and client-sized virtual displays that remain available headlessly.",
     "capability": "remote-streaming",
     "platforms": [
       "nixos",
@@ -1377,24 +1382,43 @@
       "patches/sunshine-linux-kms-connector-and-stream-hook.patch",
       "tests/sunshine-patch.py",
       "patches/sunshine-niri-hdr-capture.patch",
-      "tests/sunshine-hdr.py"
+      "tests/sunshine-hdr.py",
+      "scripts/nixos/sunshine-plasma-display-policy.py",
+      "scripts/nixos/plasma-virtual-output.c",
+      "packages/plasma-virtual-output.nix",
+      "tests/test_sunshine_plasma_display_policy.py",
+      "patches/sunshine-kwin-headless-hdr.patch",
+      "tests/sunshine-kwin.py",
+      "tests/runtime"
     ],
     "owns": [
       "scripts/nixos/sunshine-display-policy.py",
       "patches/sunshine-linux-kms-connector-and-stream-hook.patch",
       "tests/sunshine-patch.py",
       "patches/sunshine-niri-hdr-capture.patch",
-      "tests/sunshine-hdr.py"
+      "tests/sunshine-hdr.py",
+      "scripts/nixos/sunshine-plasma-display-policy.py",
+      "scripts/nixos/plasma-virtual-output.c",
+      "packages/plasma-virtual-output.nix",
+      "tests/test_sunshine_plasma_display_policy.py",
+      "patches/sunshine-kwin-headless-hdr.patch",
+      "tests/sunshine-kwin.py",
+      "tests/runtime"
     ],
     "commands": [
       "sunshine",
       "sunshine-display-policy",
-      "sunshine-session-run"
+      "sunshine-session-run",
+      "sunshine-plasma-display-policy",
+      "sunshine-plasma-virtual-output"
     ],
     "startup": [
-      "sunshine.service (system or user according to selected mode)"
+      "sunshine.service (system or user according to selected mode)",
+      "sunshine-plasma-virtual-output.service (user, on demand in Plasma)"
     ],
-    "effects": [],
+    "effects": [
+      "Keeps a KWin protocol-owned virtual output alive between headless streams; only that output receives requested client mode, scale and experimental HDR. Physical LG configuration is preserved."
+    ],
     "state_locations": [
       "~/.config/sunshine",
       "/var/lib/sunshine"
@@ -1402,7 +1426,7 @@
     "installed_locations": [],
     "disable": "Remove or disable this component in scripts/nixos/sunshine-display-policy.py, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Build Sunshine to run the source-bound C++ patch checks, run display-policy tests, connect two real streaming clients, verify capture and audio, then disconnect the final client and confirm local displays recover.",
+      "procedure": "Build Sunshine to run the source-bound C++ patch checks, run display-policy tests, connect two real streaming clients, verify capture and audio, then disconnect the final client and confirm local displays recover. For Plasma, verify actual KWin HDR configuration, 10-bit BT.2020/PQ PipeWire frames and NVENC HDR negotiation; compare rendered HDR pixel values and confirm iPad highlights. Verify sole-output retention, reconnect sizing, second-capture lifetime, LG-on cleanup and Niri fallback. Build success is not live or client visual proof.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },
@@ -1420,6 +1444,9 @@
     "desired": {
       "state": "native-evaluation-required",
       "evidence": "The native host/profile declarations determine installation and enablement. Catalog classification does not establish desired or running state."
+    },
+    "internal_declarations": {
+      "packages/plasma-virtual-output.nix::version = \"<native value>\";": "Version of repository-owned native Wayland helper; no external dependency or fetched source pin."
     }
   },
   {
@@ -1684,7 +1711,9 @@
       "halo-campaign-evolved-optimized"
     ],
     "startup": [],
-    "effects": [],
+    "effects": [
+      "Steam scale-follow and headless-UI recovery run only in Niri; Plasma retains native window behavior and is not subject to Niri IPC visibility assumptions."
+    ],
     "state_locations": [],
     "installed_locations": [],
     "disable": "Remove or disable this component in modules/home/gaming.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
@@ -1754,7 +1783,8 @@
     ],
     "startup": [],
     "effects": [
-      "Launches or terminates prefix-scoped processes and adjusts Battle.net settings."
+      "Launches or terminates prefix-scoped processes and adjusts Battle.net settings.",
+      "Display diagnostics query the active Plasma or Niri session before probing Wine, preserving the native Wayland HDR launcher."
     ],
     "state_locations": [
       "~/.local/share/battlenet",

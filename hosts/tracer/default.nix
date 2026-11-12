@@ -67,6 +67,9 @@ in
       };
       compositors = {
         inherit user;
+        defaultTarget = "plasma";
+        plasmaDrmDevice = "/dev/dri/nvidia-card";
+        plasmaHeadlessHdr = true;
         experimentalHdr = true;
         nvidiaVramWorkaround = true;
       };
@@ -338,6 +341,7 @@ in
     # Match Sunshine's capture allocator even when booting with the LG off.
     # Kernel DRM numbering changes with probe order, so identify the driver.
     services.udev.extraRules = ''
+      SUBSYSTEM=="drm", KERNEL=="card[0-9]*", KERNEL!="card*-*", DRIVERS=="nvidia", SYMLINK+="dri/nvidia-card"
       SUBSYSTEM=="drm", KERNEL=="renderD*", DRIVERS=="nvidia", SYMLINK+="dri/nvidia-render"
     '';
 

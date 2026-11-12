@@ -1,0 +1,797 @@
+diff --git a/src/backends/drm/drm_virtual_egl_layer.cpp b/src/backends/drm/drm_virtual_egl_layer.cpp
+index 7d7cf4e..a3153c5 100644
+--- a/src/backends/drm/drm_virtual_egl_layer.cpp
++++ b/src/backends/drm/drm_virtual_egl_layer.cpp
+@@ -73,14 +73,12 @@ std::optional<OutputLayerBeginFrameInfo> VirtualEglGbmLayer::doBeginFrame()
+     m_query->begin();
+ 
+     const Region repair = m_damageJournal.accumulate(slot->age(), Region::infinite());
+-    return OutputLayerBeginFrameInfo{
+-        .renderTarget = RenderTarget(slot->framebuffer()),
+-        .repaint = repair,
+-    };
++    return m_hdrFramebuffer.beginFrame(slot->framebuffer(), m_output->colorDescription(), repair);
+ }
+ 
+ bool VirtualEglGbmLayer::doEndFrame(const Region &renderedDeviceRegion, const Region &damagedDeviceRegion, OutputFrame *frame)
+ {
++    m_hdrFramebuffer.endFrame();
+     m_query->end();
+     frame->addRenderTimeQuery(std::move(m_query));
+     glFlush();
+@@ -103,6 +101,9 @@ std::shared_ptr<EglSwapchain> VirtualEglGbmLayer::createGbmSwapchain() const
+             const auto size = m_output->modeSize();
+             const auto format = it.key();
+             const auto modifiers = it.value();
++            if (m_output->highDynamicRange() && format != DRM_FORMAT_XBGR2101010) {
++                continue;
++            }
+ 
+             if (allowModifiers && !modifiers.isEmpty()) {
+                 if (auto swapchain = EglSwapchain::create(m_eglBackend->gpu()->drmDevice()->allocator(), m_eglBackend->openglContext(), size, format, modifiers)) {
+@@ -122,14 +123,15 @@ std::shared_ptr<EglSwapchain> VirtualEglGbmLayer::createGbmSwapchain() const
+ 
+ bool VirtualEglGbmLayer::doesGbmSwapchainFit(EglSwapchain *swapchain) const
+ {
+-    return swapchain && swapchain->size() == m_output->modeSize();
++    return swapchain && swapchain->size() == m_output->modeSize()
++        && (!m_output->highDynamicRange() || swapchain->format() == DRM_FORMAT_XBGR2101010);
+ }
+ 
+ bool VirtualEglGbmLayer::importScanoutBuffer(GraphicsBuffer *buffer, const std::shared_ptr<OutputFrame> &frame)
+ {
+     static bool valid;
+     static const bool directScanoutDisabled = qEnvironmentVariableIntValue("KWIN_DRM_NO_DIRECT_SCANOUT", &valid) == 1 && valid;
+-    if (directScanoutDisabled) {
++    if (directScanoutDisabled || m_output->highDynamicRange()) {
+         return false;
+     }
+ 
+@@ -143,6 +145,7 @@ bool VirtualEglGbmLayer::importScanoutBuffer(GraphicsBuffer *buffer, const std::
+ void VirtualEglGbmLayer::releaseBuffers()
+ {
+     m_eglBackend->openglContext()->makeCurrent();
++    m_hdrFramebuffer.reset();
+     m_gbmSwapchain.reset();
+     m_oldGbmSwapchain.reset();
+     m_currentSlot.reset();
+diff --git a/src/backends/drm/drm_virtual_egl_layer.h b/src/backends/drm/drm_virtual_egl_layer.h
+index 3e6a34c..1dc11be 100644
+--- a/src/backends/drm/drm_virtual_egl_layer.h
++++ b/src/backends/drm/drm_virtual_egl_layer.h
+@@ -7,6 +7,7 @@
+     SPDX-License-Identifier: GPL-2.0-or-later
+ */
+ #pragma once
++#include "opengl/hdroutputframebuffer.h"
+ #include "core/graphicsbuffer.h"
+ #include "drm_layer.h"
+ #include "utils/damagejournal.h"
+@@ -40,6 +41,7 @@ public:
+     QHash<uint32_t, QList<uint64_t>> supportedDrmFormats() const override;
+ 
+ private:
++    HdrOutputFramebuffer m_hdrFramebuffer;
+     bool importScanoutBuffer(GraphicsBuffer *buffer, const std::shared_ptr<OutputFrame> &frame) override;
+     std::shared_ptr<EglSwapchain> createGbmSwapchain() const;
+     bool doesGbmSwapchainFit(EglSwapchain *swapchain) const;
+diff --git a/src/backends/drm/drm_virtual_output.cpp b/src/backends/drm/drm_virtual_output.cpp
+index 4f963c1..bfe13c0 100644
+--- a/src/backends/drm/drm_virtual_output.cpp
++++ b/src/backends/drm/drm_virtual_output.cpp
+@@ -10,6 +10,7 @@
+ #include "drm_virtual_output.h"
+ 
+ #include "core/outputconfiguration.h"
++#include "core/virtualoutputhdr.h"
+ #include "core/renderbackend.h"
+ #include "drm_backend.h"
+ #include "drm_gpu.h"
+@@ -33,7 +34,7 @@ DrmVirtualOutput::DrmVirtualOutput(DrmBackend *backend, const QString &name, con
+         .name = QStringLiteral("Virtual-") + name,
+         .model = description,
+         .physicalSize = size,
+-        .capabilities = Capability::CustomModes,
++        .capabilities = Capability::CustomModes | (isHdrVirtualOutput(QStringLiteral("Virtual-") + name) ? Capability::HighDynamicRange | Capability::WideColorGamut : Capabilities{}),
+     });
+ 
+     setState(State{
+@@ -136,6 +137,24 @@ void DrmVirtualOutput::applyChanges(const OutputConfiguration &config)
+         }
+     }
+ 
++    if (capabilities() & Capability::HighDynamicRange) {
++        next.highDynamicRange = props->highDynamicRange.value_or(next.highDynamicRange);
++        next.wideColorGamut = props->wideColorGamut.value_or(next.wideColorGamut);
++        // This virtual HDR10 target has a fixed profile shared with the encoder.
++        // Do not inherit physical-monitor calibration or stale EDID overrides.
++        next.referenceLuminance = 203;
++        next.maxPeakBrightnessOverride = 1000;
++        next.maxAverageBrightnessOverride = 203;
++        next.minBrightnessOverride = 0;
++        next.colorDescription = virtualOutputColorDescription(next.highDynamicRange, next.wideColorGamut, next.referenceLuminance,
++                                                            next.minBrightnessOverride, next.maxAverageBrightnessOverride, next.maxPeakBrightnessOverride);
++        next.originalColorDescription = next.colorDescription;
++        next.blendingColor = next.highDynamicRange
++            ? next.colorDescription->withTransferFunction(TransferFunction(TransferFunction::gamma22, 0, 1000))
++            : next.colorDescription;
++        next.layerBlendingColor = next.colorDescription;
++    }
++
+     setState(next);
+     m_renderLoop->setRefreshRate(next.currentMode->refreshRate());
+     m_vsyncMonitor->setRefreshRate(next.currentMode->refreshRate());
+diff --git a/src/backends/virtual/virtual_egl_backend.cpp b/src/backends/virtual/virtual_egl_backend.cpp
+index 40c4288..3fad8d5 100644
+--- a/src/backends/virtual/virtual_egl_backend.cpp
++++ b/src/backends/virtual/virtual_egl_backend.cpp
+@@ -40,8 +40,9 @@ std::optional<OutputLayerBeginFrameInfo> VirtualEglLayer::doBeginFrame()
+     m_backend->openglContext()->makeCurrent();
+ 
+     const QSize nativeSize = m_output->modeSize();
+-    if (!m_swapchain || m_swapchain->size() != nativeSize) {
+-        m_swapchain = EglSwapchain::create(m_backend->drmDevice()->allocator(), m_backend->openglContext(), nativeSize, DRM_FORMAT_XRGB8888, m_backend->supportedFormats()[DRM_FORMAT_XRGB8888]);
++    const uint32_t format = m_output->highDynamicRange() ? DRM_FORMAT_XBGR2101010 : DRM_FORMAT_XRGB8888;
++    if (!m_swapchain || m_swapchain->size() != nativeSize || m_swapchain->format() != format) {
++        m_swapchain = EglSwapchain::create(m_backend->drmDevice()->allocator(), m_backend->openglContext(), nativeSize, format, m_backend->supportedFormats()[format]);
+         if (!m_swapchain) {
+             return std::nullopt;
+         }
+@@ -55,14 +56,13 @@ std::optional<OutputLayerBeginFrameInfo> VirtualEglLayer::doBeginFrame()
+     m_query = std::make_unique<GLRenderTimeQuery>(m_backend->openglContextRef());
+     m_query->begin();
+ 
+-    return OutputLayerBeginFrameInfo{
+-        .renderTarget = RenderTarget(m_current->framebuffer()),
+-        .repaint = s_bufferAgeEnabled ? m_damageJournal.accumulate(m_current->age(), Region::infinite()) : Region::infinite(),
+-    };
++    return m_hdrFramebuffer.beginFrame(m_current->framebuffer(), m_output->colorDescription(),
++                                      s_bufferAgeEnabled ? m_damageJournal.accumulate(m_current->age(), Region::infinite()) : Region::infinite());
+ }
+ 
+ bool VirtualEglLayer::doEndFrame(const Region &renderedDeviceRegion, const Region &damagedDeviceRegion, OutputFrame *frame)
+ {
++    m_hdrFramebuffer.endFrame();
+     m_query->end();
+     frame->addRenderTimeQuery(std::move(m_query));
+     glFlush(); // flush pending rendering commands.
+@@ -83,6 +83,7 @@ QHash<uint32_t, QList<uint64_t>> VirtualEglLayer::supportedDrmFormats() const
+ 
+ void VirtualEglLayer::releaseBuffers()
+ {
++    m_hdrFramebuffer.reset();
+     m_current.reset();
+     m_swapchain.reset();
+ }
+diff --git a/src/backends/virtual/virtual_egl_backend.h b/src/backends/virtual/virtual_egl_backend.h
+index d7c2b27..ee4db6a 100644
+--- a/src/backends/virtual/virtual_egl_backend.h
++++ b/src/backends/virtual/virtual_egl_backend.h
+@@ -8,6 +8,7 @@
+ */
+ #pragma once
+ 
++#include "opengl/hdroutputframebuffer.h"
+ #include "core/outputlayer.h"
+ #include "opengl/eglbackend.h"
+ #include "utils/damagejournal.h"
+@@ -43,6 +44,7 @@ public:
+     GLTexture *texture() const;
+ 
+ private:
++    HdrOutputFramebuffer m_hdrFramebuffer;
+     VirtualEglBackend *const m_backend;
+     std::shared_ptr<EglSwapchain> m_swapchain;
+     std::shared_ptr<EglSwapchainSlot> m_current;
+diff --git a/src/backends/virtual/virtual_output.cpp b/src/backends/virtual/virtual_output.cpp
+index 0066088..747d61f 100644
+--- a/src/backends/virtual/virtual_output.cpp
++++ b/src/backends/virtual/virtual_output.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include "compositor.h"
+ #include "core/outputconfiguration.h"
++#include "core/virtualoutputhdr.h"
+ #include "core/outputlayer.h"
+ #include "core/renderbackend.h"
+ #include "core/renderloop.h"
+@@ -33,7 +34,7 @@ VirtualOutput::VirtualOutput(VirtualBackend *parent, bool internal, const QSize
+         .name = connectorName.value_or(QStringLiteral("Virtual-%1").arg(identifier)),
+         .physicalSize = physicalSizeInMM,
+         .edid = Edid{edid, edidIdentifierOverride},
+-        .capabilities = Capability::CustomModes,
++        .capabilities = Capability::CustomModes | (isHdrVirtualOutput(connectorName.value_or(QStringLiteral("Virtual-%1").arg(identifier))) ? Capability::HighDynamicRange | Capability::WideColorGamut : Capabilities{}),
+         .panelOrientation = panelOrientation,
+         .internal = internal,
+         .mstPath = mstPath.value_or(QByteArray()),
+@@ -142,6 +143,24 @@ void VirtualOutput::applyChanges(const OutputConfiguration &config)
+     next.dpmsMode = props->dpmsMode.value_or(next.dpmsMode);
+     next.uuid = props->uuid.value_or(next.uuid);
+ 
++    if (capabilities() & Capability::HighDynamicRange) {
++        next.highDynamicRange = props->highDynamicRange.value_or(next.highDynamicRange);
++        next.wideColorGamut = props->wideColorGamut.value_or(next.wideColorGamut);
++        // This virtual HDR10 target has a fixed profile shared with the encoder.
++        // Do not inherit physical-monitor calibration or stale EDID overrides.
++        next.referenceLuminance = 203;
++        next.maxPeakBrightnessOverride = 1000;
++        next.maxAverageBrightnessOverride = 203;
++        next.minBrightnessOverride = 0;
++        next.colorDescription = virtualOutputColorDescription(next.highDynamicRange, next.wideColorGamut, next.referenceLuminance,
++                                                            next.minBrightnessOverride, next.maxAverageBrightnessOverride, next.maxPeakBrightnessOverride);
++        next.originalColorDescription = next.colorDescription;
++        next.blendingColor = next.highDynamicRange
++            ? next.colorDescription->withTransferFunction(TransferFunction(TransferFunction::gamma22, 0, 1000))
++            : next.colorDescription;
++        next.layerBlendingColor = next.colorDescription;
++    }
++
+     setState(next);
+     m_renderLoop->setRefreshRate(next.currentMode->refreshRate());
+     m_vsyncMonitor->setRefreshRate(next.currentMode->refreshRate());
+diff --git a/src/core/shmgraphicsbufferallocator.cpp b/src/core/shmgraphicsbufferallocator.cpp
+index 17529e2..fac20d4 100644
+--- a/src/core/shmgraphicsbufferallocator.cpp
++++ b/src/core/shmgraphicsbufferallocator.cpp
+@@ -89,6 +89,9 @@ GraphicsBuffer *ShmGraphicsBufferAllocator::allocate(const GraphicsBufferOptions
+     switch (options.format) {
+     case DRM_FORMAT_ARGB8888:
+     case DRM_FORMAT_XRGB8888:
++#if Q_BYTE_ORDER == Q_LITTLE_ENDIAN
++    case DRM_FORMAT_XBGR2101010:
++#endif
+         break;
+     default:
+         return nullptr;
+diff --git a/src/core/virtualoutputhdr.h b/src/core/virtualoutputhdr.h
+new file mode 100644
+index 0000000..d5d1146
+--- /dev/null
++++ b/src/core/virtualoutputhdr.h
+@@ -0,0 +1,32 @@
++/*
++    SPDX-License-Identifier: GPL-2.0-or-later
++*/
++#pragma once
++
++#include "core/colorspace.h"
++#include <QString>
++
++namespace KWin
++{
++
++inline bool isHdrVirtualOutput(const QString &name)
++{
++    const QString selected = qEnvironmentVariable("KWIN_DOTFILES_HDR_OUTPUT");
++    return !selected.isEmpty() && name == selected;
++}
++
++inline std::shared_ptr<ColorDescription> virtualOutputColorDescription(bool hdr, bool wcg, uint32_t referenceLuminance,
++                                                                      std::optional<double> minimum, std::optional<double> average, std::optional<double> peak)
++{
++    if (!hdr && !wcg) {
++        return ColorDescription::sRGB;
++    }
++    return std::make_shared<ColorDescription>(wcg ? Colorimetry::BT2020 : Colorimetry::BT709,
++                                              hdr ? TransferFunction(TransferFunction::PerceptualQuantizer) : TransferFunction(TransferFunction::gamma22, 0, 200),
++                                              hdr ? referenceLuminance : 200, minimum.value_or(0),
++                                              hdr ? average.value_or(referenceLuminance) : 200,
++                                              hdr ? peak.value_or(1000) : 200,
++                                              wcg ? Colorimetry::BT2020 : Colorimetry::BT709, Colorimetry::BT709);
++}
++
++}
+diff --git a/src/opengl/hdroutputframebuffer.h b/src/opengl/hdroutputframebuffer.h
+new file mode 100644
+index 0000000..ce59c51
+--- /dev/null
++++ b/src/opengl/hdroutputframebuffer.h
+@@ -0,0 +1,92 @@
++/*
++    SPDX-License-Identifier: GPL-2.0-or-later
++*/
++#pragma once
++
++#include "core/outputlayer.h"
++#include "core/renderviewport.h"
++#include "opengl/glframebuffer.h"
++#include "opengl/gltexture.h"
++#include "opengl/glutils.h"
++
++namespace KWin
++{
++
++// Virtual HDR outputs have no KMS color pipeline. Blend in the same gamma-2.2
++// space as physical HDR outputs, then encode to PQ in a separate GPU pass.
++class HdrOutputFramebuffer
++{
++public:
++    std::optional<OutputLayerBeginFrameInfo> beginFrame(GLFramebuffer *target, const std::shared_ptr<ColorDescription> &color, const Region &repair)
++    {
++        m_target = target;
++        m_color = color;
++        if (color->transferFunction().type != TransferFunction::PerceptualQuantizer) {
++            m_framebuffer.reset();
++            m_texture.reset();
++            return OutputLayerBeginFrameInfo{RenderTarget(target, color), repair};
++        }
++        if (!m_texture || m_texture->size() != target->size()) {
++            m_framebuffer.reset();
++            m_texture = GLTexture::allocate(GL_RGBA16F, target->size());
++            if (!m_texture) {
++                return std::nullopt;
++            }
++            m_texture->bind();
++            // GLTexture::allocate otherwise uses an 8-bit fallback on GLES.
++            if (EglContext::currentContext()->isOpenGLES()) {
++                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, target->size().width(), target->size().height(), 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
++            }
++            // The composed screen is opaque. Preserve RGB blended over black,
++            // rather than unpremultiplying its alpha during the PQ conversion.
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
++            m_texture->unbind();
++            m_framebuffer = std::make_unique<GLFramebuffer>(m_texture.get());
++            if (!m_framebuffer->valid()) {
++                m_framebuffer.reset();
++                m_texture.reset();
++                return std::nullopt;
++            }
++        }
++        m_texture->setContentTransform(RenderTarget(target).transform());
++        m_blendingColor = color->withTransferFunction(TransferFunction(TransferFunction::gamma22, 0, color->maxHdrLuminance().value_or(1000)));
++        // The persistent intermediate is independent of the consumer's buffer
++        // age. Repaint it completely so all converted target buffers are valid.
++        return OutputLayerBeginFrameInfo{RenderTarget(m_framebuffer.get(), m_blendingColor), Region::infinite()};
++    }
++
++    void endFrame()
++    {
++        if (!m_framebuffer) {
++            return;
++        }
++        GLFramebuffer::pushFramebuffer(m_target);
++        ShaderBinder shader(ShaderTrait::MapTexture | ShaderTrait::TransformColorspace);
++        shader.shader()->setColorspaceUniforms(m_blendingColor, m_color, RenderingIntent::AbsoluteColorimetricNoAdaptation);
++        const RenderTarget target(m_target, m_color);
++        const QSize size = target.transformedSize();
++        const RenderViewport viewport(RectF(QPoint(), size), 1, target, QPoint());
++        shader.shader()->setUniform(GLShader::Mat4Uniform::ModelViewProjectionMatrix, viewport.projectionMatrix());
++        glDisable(GL_BLEND);
++        m_texture->bind();
++        m_texture->render(size);
++        m_texture->unbind();
++        GLFramebuffer::popFramebuffer();
++    }
++
++    void reset()
++    {
++        m_framebuffer.reset();
++        m_texture.reset();
++        m_target = nullptr;
++    }
++
++private:
++    GLFramebuffer *m_target = nullptr;
++    std::unique_ptr<GLTexture> m_texture;
++    std::unique_ptr<GLFramebuffer> m_framebuffer;
++    std::shared_ptr<ColorDescription> m_color;
++    std::shared_ptr<ColorDescription> m_blendingColor;
++};
++
++}
+diff --git a/src/plugins/screencast/outputscreencastsource.cpp b/src/plugins/screencast/outputscreencastsource.cpp
+index 0fd74bf..853b0a3 100644
+--- a/src/plugins/screencast/outputscreencastsource.cpp
++++ b/src/plugins/screencast/outputscreencastsource.cpp
+@@ -11,6 +11,8 @@
+ 
+ #include "compositor.h"
+ #include "core/output.h"
++#include "core/backendoutput.h"
++#include "core/virtualoutputhdr.h"
+ #include "core/renderbackend.h"
+ #include "core/renderloop.h"
+ #include "cursor.h"
+@@ -29,6 +31,10 @@ namespace KWin
+ OutputScreenCastSource::OutputScreenCastSource(LogicalOutput *output, std::optional<pid_t> pidToHide)
+     : ScreenCastSource()
+     , m_output(output)
++    , m_colorDescription(isHdrVirtualOutput(output->name()) && output->backendOutput()->highDynamicRange() && output->backendOutput()->wideColorGamut()
++                             ? output->backendOutput()->colorDescription()
++                             : ColorDescription::sRGB)
++    , m_captureColorDescription(m_colorDescription)
+     , m_pidToHide(pidToHide)
+ {
+     connect(workspace(), &Workspace::outputRemoved, this, [this](LogicalOutput *output) {
+@@ -36,6 +42,17 @@ OutputScreenCastSource::OutputScreenCastSource(LogicalOutput *output, std::optio
+             Q_EMIT closed();
+         }
+     });
++    const auto restartCapture = [this]() {
++        // A paused holder keeps the virtual output alive while it is configured.
++        // A consuming stream must reconnect to renegotiate its new color space.
++        if (m_active) {
++            Q_EMIT closed();
++        }
++    };
++    if (isHdrVirtualOutput(output->name())) {
++        connect(output->backendOutput(), &BackendOutput::highDynamicRangeChanged, this, restartCapture);
++        connect(output->backendOutput(), &BackendOutput::wideColorGamutChanged, this, restartCapture);
++    }
+     connect(Compositor::self(), &Compositor::aboutToToggleCompositing, this, [this]() {
+         Q_EMIT closed();
+     });
+@@ -48,7 +65,26 @@ OutputScreenCastSource::~OutputScreenCastSource()
+ 
+ quint32 OutputScreenCastSource::drmFormat() const
+ {
+-    return DRM_FORMAT_ARGB8888;
++    return m_colorDescription->transferFunction().type == TransferFunction::PerceptualQuantizer ? DRM_FORMAT_XBGR2101010 : DRM_FORMAT_ARGB8888;
++}
++
++std::shared_ptr<ColorDescription> OutputScreenCastSource::colorDescription() const
++{
++    return m_colorDescription;
++}
++
++void OutputScreenCastSource::setCaptureFormat(quint32 drmFormat)
++{
++    const auto color = drmFormat == DRM_FORMAT_XBGR2101010 ? m_colorDescription : ColorDescription::sRGB;
++    if (color == m_captureColorDescription) {
++        return;
++    }
++    const bool wasActive = m_active;
++    pause();
++    m_captureColorDescription = color;
++    if (wasActive) {
++        resume();
++    }
+ }
+ 
+ QSize OutputScreenCastSource::textureSize() const
+@@ -71,7 +107,7 @@ void OutputScreenCastSource::setRenderCursor(bool enable)
+ 
+ Region OutputScreenCastSource::render(QImage *target, const Region &bufferRepair)
+ {
+-    auto texture = GLTexture::allocate(GL_RGBA8, target->size());
++    auto texture = allocateCaptureTexture(target->format(), target->size());
+     if (!texture) {
+         return Region{};
+     }
+@@ -119,7 +155,13 @@ void OutputScreenCastSource::resume()
+         return;
+     }
+ 
+-    m_layer = std::make_unique<ScreencastLayer>(m_output, static_cast<EglBackend *>(Compositor::self()->backend())->openglContext()->displayObject()->nonExternalOnlySupportedDrmFormats());
++    if (isHdrVirtualOutput(m_output->name())
++        && ((drmFormat() == DRM_FORMAT_XBGR2101010) != (m_output->backendOutput()->highDynamicRange() && m_output->backendOutput()->wideColorGamut()))) {
++        Q_EMIT closed();
++        return;
++    }
++
++    m_layer = std::make_unique<ScreencastLayer>(m_output, static_cast<EglBackend *>(Compositor::self()->backend())->openglContext()->displayObject()->nonExternalOnlySupportedDrmFormats(), m_captureColorDescription);
+ 
+     m_sceneView = std::make_unique<FilteredSceneView>(Compositor::self()->scene(), m_output, m_layer.get(), m_pidToHide);
+     m_sceneView->setViewport(m_output->geometryF());
+diff --git a/src/plugins/screencast/outputscreencastsource.h b/src/plugins/screencast/outputscreencastsource.h
+index 7c3142b..07278e6 100644
+--- a/src/plugins/screencast/outputscreencastsource.h
++++ b/src/plugins/screencast/outputscreencastsource.h
+@@ -30,6 +30,8 @@ public:
+     QSize textureSize() const override;
+     qreal devicePixelRatio() const override;
+     quint32 drmFormat() const override;
++    std::shared_ptr<ColorDescription> colorDescription() const override;
++    void setCaptureFormat(quint32 drmFormat) override;
+ 
+     void setRenderCursor(bool enable) override;
+     Region render(GLFramebuffer *target, const Region &bufferRepair) override;
+@@ -46,6 +48,8 @@ public:
+ 
+ private:
+     QPointer<LogicalOutput> m_output;
++    const std::shared_ptr<ColorDescription> m_colorDescription;
++    std::shared_ptr<ColorDescription> m_captureColorDescription;
+     std::optional<pid_t> m_pidToHide;
+     std::unique_ptr<ScreencastLayer> m_layer;
+     std::unique_ptr<FilteredSceneView> m_sceneView;
+diff --git a/src/plugins/screencast/screencastlayer.cpp b/src/plugins/screencast/screencastlayer.cpp
+index 62f7986..1f08fe2 100644
+--- a/src/plugins/screencast/screencastlayer.cpp
++++ b/src/plugins/screencast/screencastlayer.cpp
+@@ -8,9 +8,10 @@
+ namespace KWin
+ {
+ 
+-ScreencastLayer::ScreencastLayer(LogicalOutput *output, const QHash<uint32_t, QList<uint64_t>> &formats)
++ScreencastLayer::ScreencastLayer(LogicalOutput *output, const QHash<uint32_t, QList<uint64_t>> &formats, const std::shared_ptr<ColorDescription> &color)
+     : OutputLayer(output->backendOutput(), OutputLayerType::Primary)
+     , m_formats(formats)
++    , m_colorDescription(color)
+ {
+     // prevent the layer from scheduling frames on the actual output
+     setRenderLoop(nullptr);
+@@ -35,18 +36,17 @@ QHash<uint32_t, QList<uint64_t>> ScreencastLayer::supportedDrmFormats() const
+ 
+ std::optional<OutputLayerBeginFrameInfo> ScreencastLayer::doBeginFrame()
+ {
+-    return OutputLayerBeginFrameInfo{
+-        .renderTarget = RenderTarget(m_buffer),
+-        .repaint = m_bufferDamage,
+-    };
++    return m_hdrFramebuffer.beginFrame(m_buffer, m_colorDescription, m_bufferDamage);
+ }
+ 
+ bool ScreencastLayer::doEndFrame(const Region &renderedRegion, const Region &damagedRegion, OutputFrame *frame)
+ {
++    m_hdrFramebuffer.endFrame();
+     return true;
+ }
+ 
+ void ScreencastLayer::releaseBuffers()
+ {
++    m_hdrFramebuffer.reset();
+ }
+ }
+diff --git a/src/plugins/screencast/screencastlayer.h b/src/plugins/screencast/screencastlayer.h
+index f9c0f2e..1d76ff3 100644
+--- a/src/plugins/screencast/screencastlayer.h
++++ b/src/plugins/screencast/screencastlayer.h
+@@ -4,6 +4,7 @@
+     SPDX-License-Identifier: GPL-2.0-or-later
+ */
+ #pragma once
++#include "opengl/hdroutputframebuffer.h"
+ #include "core/outputlayer.h"
+ 
+ namespace KWin
+@@ -12,7 +13,7 @@ namespace KWin
+ class ScreencastLayer : public OutputLayer
+ {
+ public:
+-    explicit ScreencastLayer(LogicalOutput *output, const QHash<uint32_t, QList<uint64_t>> &formats);
++    explicit ScreencastLayer(LogicalOutput *output, const QHash<uint32_t, QList<uint64_t>> &formats, const std::shared_ptr<ColorDescription> &color = ColorDescription::sRGB);
+ 
+     void setFramebuffer(GLFramebuffer *buffer, const Region &bufferDamage);
+ 
+@@ -21,10 +22,12 @@ public:
+     void releaseBuffers() override;
+ 
+ private:
++    HdrOutputFramebuffer m_hdrFramebuffer;
+     std::optional<OutputLayerBeginFrameInfo> doBeginFrame() override;
+     bool doEndFrame(const Region &renderedRegion, const Region &damagedRegion, OutputFrame *frame) override;
+ 
+     const QHash<uint32_t, QList<uint64_t>> m_formats;
++    const std::shared_ptr<ColorDescription> m_colorDescription;
+     GLFramebuffer *m_buffer = nullptr;
+     Region m_bufferDamage;
+ };
+diff --git a/src/plugins/screencast/screencastsource.cpp b/src/plugins/screencast/screencastsource.cpp
+index df6bcb1..7e360fa 100644
+--- a/src/plugins/screencast/screencastsource.cpp
++++ b/src/plugins/screencast/screencastsource.cpp
+@@ -13,6 +13,15 @@ ScreenCastSource::ScreenCastSource()
+ {
+ }
+ 
++void ScreenCastSource::setCaptureFormat(quint32 drmFormat)
++{
++}
++
++std::shared_ptr<ColorDescription> ScreenCastSource::colorDescription() const
++{
++    return ColorDescription::sRGB;
++}
++
+ } // namespace KWin
+ 
+ #include "moc_screencastsource.cpp"
+diff --git a/src/plugins/screencast/screencastsource.h b/src/plugins/screencast/screencastsource.h
+index c15f812..70fcd88 100644
+--- a/src/plugins/screencast/screencastsource.h
++++ b/src/plugins/screencast/screencastsource.h
+@@ -6,6 +6,7 @@
+ 
+ #pragma once
+ 
++#include "core/colorspace.h"
+ #include <QObject>
+ 
+ class QImage;
+@@ -28,6 +29,8 @@ public:
+ 
+     virtual uint refreshRate() const = 0;
+     virtual quint32 drmFormat() const = 0;
++    virtual std::shared_ptr<ColorDescription> colorDescription() const;
++    virtual void setCaptureFormat(quint32 drmFormat);
+     virtual QSize textureSize() const = 0;
+     virtual qreal devicePixelRatio() const = 0;
+ 
+diff --git a/src/plugins/screencast/screencaststream.cpp b/src/plugins/screencast/screencaststream.cpp
+index 630cf44..3f6b4a2 100644
+--- a/src/plugins/screencast/screencaststream.cpp
++++ b/src/plugins/screencast/screencaststream.cpp
+@@ -42,6 +42,10 @@ static const struct
+     uint32_t drmFormat;
+     spa_video_format spaFormat;
+ } supportedFormats[] = {
++    {
++        .drmFormat = DRM_FORMAT_XBGR2101010,
++        .spaFormat = SPA_VIDEO_FORMAT_xBGR_210LE,
++    },
+     {
+         .drmFormat = DRM_FORMAT_ARGB8888,
+         .spaFormat = SPA_VIDEO_FORMAT_BGRA,
+@@ -230,6 +234,14 @@ void ScreenCastStream::onStreamParamChanged(uint32_t id, const struct spa_pod *f
+     }
+ 
+     spa_format_video_raw_parse(format, &m_videoFormat);
++    const uint32_t negotiatedDrmFormat = spaVideoFormatToDrmFormat(m_videoFormat.format);
++    m_source->setCaptureFormat(negotiatedDrmFormat);
++    if (m_source->drmFormat() == DRM_FORMAT_XBGR2101010 && negotiatedDrmFormat != m_drmFormat) {
++        m_drmFormat = negotiatedDrmFormat;
++        m_modifiers = Compositor::self()->backend()->supportedFormats().value(m_drmFormat, {DRM_FORMAT_MOD_INVALID});
++        m_dmabufParams.reset();
++        m_hasDmaBuf = testCreateDmaBuf(m_resolution, m_drmFormat, m_modifiers).has_value();
++    }
+     auto modifierProperty = spa_pod_find_prop(format, nullptr, SPA_FORMAT_VIDEO_modifier);
+     if (modifierProperty) {
+         const uint32_t valueCount = SPA_POD_CHOICE_N_VALUES(&modifierProperty->value);
+@@ -263,7 +275,7 @@ void ScreenCastStream::onStreamParamChanged(uint32_t id, const struct spa_pod *f
+             }
+ 
+             qCDebug(KWIN_SCREENCAST) << objectName() << "Stream dmabuf modifiers received, offering our best suited modifier" << m_dmabufParams.has_value();
+-            char buffer[2048];
++            char buffer[4096];
+             auto params = buildFormats(m_dmabufParams.has_value(), buffer);
+             pw_stream_update_params(m_pwStream, params.data(), params.count());
+             return;
+@@ -411,7 +423,7 @@ bool ScreenCastStream::createStream()
+     auto itModifiers = supported.constFind(m_source->drmFormat());
+ 
+     // If the offered format is not available for dmabuf, prefer converting to another one than resorting to memfd
+-    if (itModifiers == supported.constEnd() && !supported.isEmpty()) {
++    if (itModifiers == supported.constEnd() && !supported.isEmpty() && m_source->drmFormat() != DRM_FORMAT_XBGR2101010) {
+         itModifiers = supported.constFind(DRM_FORMAT_ARGB8888);
+         if (itModifiers != supported.constEnd()) {
+             m_drmFormat = itModifiers.key();
+@@ -427,7 +439,7 @@ bool ScreenCastStream::createStream()
+     }
+     m_hasDmaBuf = testCreateDmaBuf(m_resolution, m_drmFormat, m_modifiers).has_value();
+ 
+-    char buffer[2048];
++    char buffer[4096];
+     QList<const spa_pod *> params = buildFormats(false, buffer);
+ 
+     pw_stream_add_listener(m_pwStream, &m_streamListener, &m_pwStreamEvents, this);
+@@ -683,7 +695,7 @@ void ScreenCastStream::resize(const QSize &resolution)
+     }
+     m_resolution = resolution;
+ 
+-    char buffer[2048];
++    char buffer[4096];
+     auto params = buildFormats(false, buffer);
+     pw_stream_update_params(m_pwStream, params.data(), params.count());
+ }
+@@ -739,12 +751,12 @@ void ScreenCastStream::invalidateCursor()
+     m_cursor.invalid = true;
+ }
+ 
+-QList<const spa_pod *> ScreenCastStream::buildFormats(bool fixate, char buffer[2048])
++QList<const spa_pod *> ScreenCastStream::buildFormats(bool fixate, char buffer[4096])
+ {
+     const auto dmabufFormat = drmFormatToSpaVideoFormat(m_drmFormat);
+-    const auto shmFormat = drmFormatToSpaVideoFormat(DRM_FORMAT_ARGB8888);
++    const auto shmFormat = drmFormatToSpaVideoFormat(m_drmFormat == DRM_FORMAT_XBGR2101010 ? DRM_FORMAT_XBGR2101010 : DRM_FORMAT_ARGB8888);
+ 
+-    spa_pod_builder podBuilder = SPA_POD_BUILDER_INIT(buffer, 2048);
++    spa_pod_builder podBuilder = SPA_POD_BUILDER_INIT(buffer, 4096);
+     spa_fraction defFramerate = SPA_FRACTION(0, 1);
+     spa_fraction minFramerate = SPA_FRACTION(0, 1);
+     spa_fraction maxFramerate = SPA_FRACTION(m_source->refreshRate() / 1000, 1);
+@@ -759,6 +771,15 @@ QList<const spa_pod *> ScreenCastStream::buildFormats(bool fixate, char buffer[2
+         params.append(buildFormat(&podBuilder, dmabufFormat, &resolution, &defFramerate, &minFramerate, &maxFramerate, m_modifiers, SPA_POD_PROP_FLAG_MANDATORY | SPA_POD_PROP_FLAG_DONT_FIXATE));
+     }
+     params.append(buildFormat(&podBuilder, shmFormat, &resolution, &defFramerate, &minFramerate, &maxFramerate, {}, 0));
++    if (!fixate && m_drmFormat == DRM_FORMAT_XBGR2101010) {
++        // SDR clients receive a separately rendered SDR image, not PQ values
++        // truncated to 8 bit. Keep an SDR option for software and H.264 clients.
++        const auto sdrModifiers = Compositor::self()->backend()->supportedFormats().value(DRM_FORMAT_ARGB8888);
++        if (!sdrModifiers.isEmpty()) {
++            params.append(buildFormat(&podBuilder, SPA_VIDEO_FORMAT_BGRA, &resolution, &defFramerate, &minFramerate, &maxFramerate, sdrModifiers, SPA_POD_PROP_FLAG_MANDATORY | SPA_POD_PROP_FLAG_DONT_FIXATE));
++        }
++        params.append(buildFormat(&podBuilder, SPA_VIDEO_FORMAT_BGRA, &resolution, &defFramerate, &minFramerate, &maxFramerate, {}, 0));
++    }
+     return params;
+ }
+ 
+@@ -779,6 +800,14 @@ spa_pod *ScreenCastStream::buildFormat(struct spa_pod_builder *b, enum spa_video
+                             SPA_POD_Fraction(maxFramerate)),
+                         0);
+ 
++    if (format == SPA_VIDEO_FORMAT_xBGR_210LE && m_source->colorDescription()->transferFunction().type == TransferFunction::PerceptualQuantizer) {
++        spa_pod_builder_add(b,
++                            SPA_FORMAT_VIDEO_colorRange, SPA_POD_Id(SPA_VIDEO_COLOR_RANGE_0_255),
++                            SPA_FORMAT_VIDEO_colorMatrix, SPA_POD_Id(SPA_VIDEO_COLOR_MATRIX_RGB),
++                            SPA_FORMAT_VIDEO_transferFunction, SPA_POD_Id(SPA_VIDEO_TRANSFER_SMPTE2084),
++                            SPA_FORMAT_VIDEO_colorPrimaries, SPA_POD_Id(SPA_VIDEO_COLOR_PRIMARIES_BT2020), 0);
++    }
++
+     if (format == SPA_VIDEO_FORMAT_BGRA) {
+         /* announce equivalent format without alpha */
+         spa_pod_builder_add(b, SPA_FORMAT_VIDEO_format, SPA_POD_CHOICE_ENUM_Id(3, format, format, SPA_VIDEO_FORMAT_BGRx), 0);
+diff --git a/src/plugins/screencast/screencaststream.h b/src/plugins/screencast/screencaststream.h
+index 9518b58..1faca15 100644
+--- a/src/plugins/screencast/screencaststream.h
++++ b/src/plugins/screencast/screencaststream.h
+@@ -85,7 +85,7 @@ private:
+     void onStreamRemoveBuffer(pw_buffer *buffer);
+ 
+     bool createStream();
+-    QList<const spa_pod *> buildFormats(bool fixate, char buffer[2048]);
++    QList<const spa_pod *> buildFormats(bool fixate, char buffer[4096]);
+     void updateParams();
+     void resize(const QSize &resolution);
+     void coreFailed(const QString &errorMessage);
+diff --git a/src/plugins/screencast/screencastutils.h b/src/plugins/screencast/screencastutils.h
+index 0d83508..9a3f7a3 100644
+--- a/src/plugins/screencast/screencastutils.h
++++ b/src/plugins/screencast/screencastutils.h
+@@ -13,6 +13,18 @@
+ namespace KWin
+ {
+ 
++static std::unique_ptr<GLTexture> allocateCaptureTexture(QImage::Format format, const QSize &size)
++{
++    const bool tenBit = format == QImage::Format_BGR30;
++    auto texture = GLTexture::allocate(tenBit ? GL_RGB10_A2 : GL_RGBA8, size);
++    if (texture && tenBit && EglContext::currentContext()->isOpenGLES()) {
++        texture->bind();
++        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB10_A2, size.width(), size.height(), 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, nullptr);
++        texture->unbind();
++    }
++    return texture;
++}
++
+ // in-place vertical mirroring
+ static void mirrorVertically(uchar *data, int height, int stride)
+ {
+@@ -33,6 +45,8 @@ static GLenum closestGLType(QImage::Format format)
+     case QImage::Format_ARGB32_Premultiplied:
+     case QImage::Format_RGB32:
+         return GL_BGRA;
++    case QImage::Format_BGR30:
++        return GL_RGBA;
+     default:
+         qDebug() << "unknown format" << format;
+         return GL_RGBA;
+@@ -55,16 +69,17 @@ static void doGrabTexture(GLTexture *texture, QImage *target)
+         glPixelStorei(GL_PACK_INVERT_MESA, GL_TRUE);
+     }
+ 
++    const GLenum pixelType = target->format() == QImage::Format_BGR30 ? GL_UNSIGNED_INT_2_10_10_10_REV : GL_UNSIGNED_BYTE;
+     texture->bind();
+     // BUG: The nvidia driver fails to glGetTexImage
+     // Drop driver() == DriverNVidia some time after that's fixed
+     if (context->isOpenGLES() || context->glPlatform()->driver() == Driver_NVidia) {
+         GLFramebuffer fbo(texture);
+         GLFramebuffer::pushFramebuffer(&fbo);
+-        context->glReadnPixels(0, 0, size.width(), size.height(), closestGLType(target->format()), GL_UNSIGNED_BYTE, target->sizeInBytes(), target->bits());
++        context->glReadnPixels(0, 0, size.width(), size.height(), closestGLType(target->format()), pixelType, target->sizeInBytes(), target->bits());
+         GLFramebuffer::popFramebuffer();
+     } else {
+-        context->glGetnTexImage(texture->target(), 0, closestGLType(target->format()), GL_UNSIGNED_BYTE, target->sizeInBytes(), target->bits());
++        context->glGetnTexImage(texture->target(), 0, closestGLType(target->format()), pixelType, target->sizeInBytes(), target->bits());
+     }
+ 
+     if (invertNeededAndSupported) {
+@@ -83,7 +98,7 @@ static void grabTexture(GLTexture *texture, QImage *target)
+         doGrabTexture(texture, target);
+     } else {
+         const QSize size = contentTransform.map(texture->size());
+-        const auto backingTexture = GLTexture::allocate(GL_RGBA8, size);
++        const auto backingTexture = allocateCaptureTexture(target->format(), size);
+         if (!backingTexture) {
+             return;
+         }

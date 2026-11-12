@@ -1,0 +1,249 @@
+--- a/src/video.cpp
++++ b/src/video.cpp
+@@ -1516,6 +1516,20 @@
+     auto old_display_names = std::move(display_names);
+     display_names = platf::display_names(dev_type);
+ 
++    if (config::video.capture == "kwin" && !output_name.empty()) {
++      // Keep an explicit KWin target through hot-unplug and re-enumeration.
++      // Passing its absent name lets the backend fail safely and retry, rather
++      // than substituting another monitor or retaining an earlier fallback.
++      const auto requested = std::find(display_names.begin(), display_names.end(), output_name);
++      if (requested == display_names.end()) {
++        display_names = {output_name};
++        current_display_index = 0;
++      } else {
++        current_display_index = static_cast<int>(std::distance(display_names.begin(), requested));
++      }
++      return;
++    }
++
+     // If we now have no displays, let's put the old display array back and fail
+     if (display_names.empty() && !old_display_names.empty()) {
+       BOOST_LOG(error) << "No displays were found after reenumeration!"sv;
+--- a/src/platform/linux/kwingrab.cpp
++++ b/src/platform/linux/kwingrab.cpp
+@@ -399,7 +399,13 @@
+           }
+         }
+       }
+-      // Fall back to first element from the map in case of error
++      // An explicit output is a capture boundary. In particular, losing a
++      // headless output must never silently start capturing a physical monitor.
++      if (!output_name.empty() && (!output || !out_params)) {
++        BOOST_LOG(error) << "[kwingrab] Requested output is unavailable: "sv << output_name;
++        return -1;
++      }
++      // Preserve automatic selection only when no output was requested.
+       if (!output || !out_params) {
+         const auto output_ = outputs.begin();
+         output = output_->first;
+@@ -686,6 +692,25 @@
+       return -1;
+     }
+ 
++    bool get_hdr_metadata(SS_HDR_METADATA &metadata) override {
++      // Negotiated BT.2020/PQ remains the authority for HDR; the profile name
++      // alone must never promote SDR capture to HDR.
++      if (!pipewire::pipewire_display_t::get_hdr_metadata(metadata)) {
++        return false;
++      }
++      if (screencast && screencast->out_params && screencast->out_params->name == "Virtual-Moonlight") {
++        // Match the dedicated KWin virtual output's 1000-nit mastering target.
++        // Its 203-nit SDR reference is already applied to the captured pixels.
++        metadata.maxDisplayLuminance = 1000;
++        metadata.minDisplayLuminance = 0;
++        // Content light levels are unknown, not the virtual output's peak.
++        metadata.maxContentLightLevel = 0;
++        metadata.maxFrameAverageLightLevel = 0;
++        metadata.maxFullFrameLuminance = 0;
++      }
++      return true;
++    }
++
+     std::unique_ptr<screencast_t> screencast;  ///< Screencast.
+   };
+ }  // namespace kwin
+--- a/src/platform/linux/pipewire.cpp
++++ b/src/platform/linux/pipewire.cpp
+@@ -72,6 +72,16 @@
+     {DRM_FORMAT_ARGB8888, SPA_VIDEO_FORMAT_BGRA},
+     {DRM_FORMAT_XRGB8888, SPA_VIDEO_FORMAT_BGRx},
+   }};
++
++  // Test against one coherent negotiated format while the PipeWire loop is
++  // locked. A new size or transfer function needs new encoder/image state.
++  static bool capture_format_changed(const spa_video_info_raw &format, int width, int height, int primaries, int transfer) {
++    if (format.size.width == 0 || format.size.height == 0) {
++      return false;
++    }
++    return format.size.width != static_cast<uint32_t>(width) || format.size.height != static_cast<uint32_t>(height) ||
++           format.color_primaries != primaries || format.transfer_function != transfer;
++  }
+ 
+   /**
+    * @brief PipeWire capture state shared with callback threads.
+@@ -311,9 +321,10 @@
+      * @param dmabuf_infos Dmabuf infos.
+      * @param n_dmabuf_infos N dmabuf infos.
+      * @param display_is_nvidia Display is nvidia.
++     * @param allow_hdr Whether this capture's client and encoder requested HDR.
+      * @return 0 when the PipeWire stream is configured; nonzero on negotiation failure.
+      */
+-    int ensure_stream(const platf::mem_type_e mem_type, const uint32_t width, const uint32_t height, const AVRational target_framerate, const struct dmabuf_format_info_t *dmabuf_infos, const int n_dmabuf_infos, const bool display_is_nvidia) {
++    int ensure_stream(const platf::mem_type_e mem_type, const uint32_t width, const uint32_t height, const AVRational target_framerate, const struct dmabuf_format_info_t *dmabuf_infos, const int n_dmabuf_infos, const bool display_is_nvidia, const bool allow_hdr) {
+       pw_thread_loop_lock(loop);
+       int result = 0;
+       if (!stream_data.stream) {
+@@ -334,6 +345,15 @@
+ 
+         int n_params = 0;
+         std::array<const struct spa_pod *, MAX_PARAMS> params;
++
++        auto append_format = [&](int32_t format, uint64_t *modifiers, int n_modifiers) {
++          // The compositor must render SDR for an SDR encoder. Merely encoding
++          // captured PQ pixels at 8 bits would leave the stream dark and wrong.
++          if (!allow_hdr && format != SPA_VIDEO_FORMAT_BGRA && format != SPA_VIDEO_FORMAT_BGRx) {
++            return;
++          }
++          params[n_params++] = build_format_parameter(&pod_builder, width, height, target_framerate, format, modifiers, n_modifiers);
++        };
+ 
+         // Add preferred parameters for DMA-BUF with modifiers
+         // Use DMA-BUF for VAAPI, or for CUDA when the display GPU is NVIDIA (pure NVIDIA system).
+@@ -344,17 +364,13 @@
+                                                  (mem_type == platf::mem_type_e::cuda && display_is_nvidia));
+         if (use_dmabuf) {
+           for (int i = 0; i < n_dmabuf_infos; i++) {
+-            auto format_param = build_format_parameter(&pod_builder, width, height, target_framerate, dmabuf_infos[i].format, dmabuf_infos[i].modifiers, dmabuf_infos[i].n_modifiers);
+-            params[n_params] = format_param;
+-            n_params++;
++            append_format(dmabuf_infos[i].format, dmabuf_infos[i].modifiers, dmabuf_infos[i].n_modifiers);
+           }
+         }
+ 
+         // Add fallback for memptr
+         for (const auto &fmt : format_map) {
+-          auto format_param = build_format_parameter(&pod_builder, width, height, target_framerate, fmt.pw_format, nullptr, 0);
+-          params[n_params] = format_param;
+-          n_params++;
++          append_format(fmt.pw_format, nullptr, 0);
+         }
+ 
+         // Connection via pipewire object serial if it is supported and the serial is valid (lower 32-bits != SPA_ID_INVALID, see also PW_KEY_OBJECT_SERIAL docs)
+@@ -445,21 +461,26 @@
+      *
+      * @param img Image or frame object to read from or populate.
+      */
+-    void fill_img(platf::img_t *img) {
++    bool fill_img(platf::img_t *img, int expected_primaries, int expected_transfer) {
+       pw_thread_loop_lock(loop);
+       std::scoped_lock lock(stream_data.frame_mutex);
++
++      if (capture_format_changed(stream_data.format.info.raw, img->width, img->height, expected_primaries, expected_transfer)) {
++        pw_thread_loop_unlock(loop);
++        return false;
++      }
+ 
+       if (stream_data.shared && stream_data.shared->stream_dead.load()) {
+         img->data = nullptr;
+         close_img_fds(static_cast<egl::img_descriptor_t *>(img));
+         pw_thread_loop_unlock(loop);
+-        return;
++        return true;
+       }
+ 
+       if (!stream_data.current_buffer) {
+         img->data = nullptr;
+         pw_thread_loop_unlock(loop);
+-        return;
++        return true;
+       }
+ 
+       struct spa_buffer *buf = stream_data.current_buffer->buffer;
+@@ -479,6 +500,7 @@
+       }
+ 
+       pw_thread_loop_unlock(loop);
++      return true;
+     }
+ 
+     /**
+@@ -700,14 +722,15 @@
+         int old_color_primaries = d->shared->color_primaries.load();
+         int old_transfer_function = d->shared->transfer_function.load();
+ 
++        if (d->format.info.raw.color_primaries != old_color_primaries || d->format.info.raw.transfer_function != old_transfer_function) {
++          d->shared->color_primaries.store(d->format.info.raw.color_primaries);
++          d->shared->transfer_function.store(d->format.info.raw.transfer_function);
++        }
++        // Publish initial dimensions last; init waits for these before reading
++        // the matching color metadata and creating encoder state.
+         if (physical_w != old_w || physical_h != old_h) {
+           d->shared->negotiated_width.store(physical_w);
+           d->shared->negotiated_height.store(physical_h);
+-        }
+-
+-        if (d->format.info.raw.color_primaries != old_color_primaries || d->format.info.raw.transfer_function != old_transfer_function) {
+-          d->shared->color_primaries.store(d->format.info.raw.color_primaries);
+-          d->shared->transfer_function.store(d->format.info.raw.transfer_function);
+         }
+       }
+ 
+@@ -865,6 +888,7 @@
+       }
+       this->target_framerate = fps;
+       mem_type = hwdevice_type;
++      allow_hdr = config.dynamicRange > 0;
+ 
+       if (get_dmabuf_modifiers() < 0) {
+         return -1;
+@@ -899,7 +923,7 @@
+       }
+ 
+       // Start PipeWire now so format negotiation can proceed before capture start
+-      if (pipewire.ensure_stream(mem_type, width, height, target_framerate, dmabuf_infos.data(), n_dmabuf_infos, display_is_nvidia) < 0) {
++      if (pipewire.ensure_stream(mem_type, width, height, target_framerate, dmabuf_infos.data(), n_dmabuf_infos, display_is_nvidia, allow_hdr) < 0) {
+         BOOST_LOG(error) << "[pipewire] Failed to ensure pipewire stream. pipewire_t::init() failed.";
+         return -1;
+       }
+@@ -933,6 +957,8 @@
+         verify_and_update_display_parameters();
+       }
+ 
++      capture_primaries = shared_state->color_primaries.load();
++      capture_transfer = shared_state->transfer_function.load();
+       return 0;
+     }
+ 
+@@ -961,7 +987,10 @@
+ 
+         auto *img_egl = static_cast<egl::img_descriptor_t *>(img_out.get());
+         img_egl->reset();
+-        pipewire.fill_img(img_egl);
++        if (!pipewire.fill_img(img_egl, capture_primaries, capture_transfer)) {
++          BOOST_LOG(info) << "[pipewire] Capture size or color format changed; recreating capture and encoder"sv;
++          return platf::capture_e::reinit;
++        }
+ 
+         // Check if we got valid data (either DMA-BUF fd or memory pointer), then filter duplicates
+         if ((img_egl->sd.fds[0] >= 0 || img_egl->data != nullptr) && !is_buffer_redundant(img_egl)) {
+@@ -1011,7 +1040,7 @@
+     platf::capture_e capture(const push_captured_image_cb_t &push_captured_image_cb, const pull_free_image_cb_t &pull_free_image_cb, bool *cursor) override {
+       auto next_frame = std::chrono::steady_clock::now();
+ 
+-      if (pipewire.ensure_stream(mem_type, width, height, target_framerate, dmabuf_infos.data(), n_dmabuf_infos, display_is_nvidia) < 0) {
++      if (pipewire.ensure_stream(mem_type, width, height, target_framerate, dmabuf_infos.data(), n_dmabuf_infos, display_is_nvidia, allow_hdr) < 0) {
+         BOOST_LOG(error) << "[pipewire] Failed to ensure pipewire stream. capture() failed with error.";
+         return platf::capture_e::error;
+       }
+@@ -1400,6 +1429,9 @@
+     std::array<struct dmabuf_format_info_t, MAX_DMABUF_FORMATS> dmabuf_infos;
+     int n_dmabuf_infos;
+     bool display_is_nvidia = false;  // Track if display GPU is NVIDIA
++    bool allow_hdr = false;
++    int capture_primaries = 0;
++    int capture_transfer = 0;
+     std::chrono::nanoseconds delay;
+     std::optional<std::uint64_t> last_pts {};
+     std::optional<std::uint64_t> last_seq {};

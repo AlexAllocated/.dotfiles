@@ -250,6 +250,7 @@ let
     name = "battlenet-diagnostics";
     runtimeInputs = [
       pkgs.coreutils
+      pkgs.kdePackages.libkscreen
       pkgs.niri
       gamingUmu
     ];
@@ -259,7 +260,11 @@ let
       ${battleNetWaylandEnvironment}
       export GAMEID=umu-battlenet STORE=battlenet PROTON_VERB=runinprefix WINELOADERNOEXEC=1 PROTON_USE_XALIA=0
       printf 'Runtime: %s\n' "$(cat "$PROTONPATH/version")"
-      niri msg --json outputs
+      case ":''${XDG_CURRENT_DESKTOP:-}:" in
+        *:KDE:*) KSCREEN_BACKEND_INPROCESS=1 KSCREEN_BACKEND=kwayland kscreen-doctor --json ;;
+        *:niri:*) niri msg --json outputs ;;
+        *) printf '%s\n' 'No desktop-specific display diagnostic is configured for this session.' ;;
+      esac
       exec timeout --kill-after=5 20 umu-run 'Z:${
         builtins.replaceStrings [ "/" ] [ "\\" ] "${wineDisplaySync}/bin/wine-display-probe.exe"
       }'
@@ -595,6 +600,10 @@ in
         Unit = {
           Description = "Follow Steam's Niri output scale";
           PartOf = [ "graphical-session.target" ];
+          ConditionEnvironment = [
+            "XDG_CURRENT_DESKTOP=niri"
+            "NIRI_SOCKET"
+          ];
           After = [
             "graphical-session.target"
             "steam-autostart.service"
@@ -612,6 +621,12 @@ in
       systemd.user.services.steam-ui-healthcheck = {
         Unit = {
           Description = "Recover a headless or wedged Steam desktop UI";
+          # Window visibility recovery currently uses Niri IPC. Other desktops
+          # must not restart a healthy Steam instance on that assumption.
+          ConditionEnvironment = [
+            "XDG_CURRENT_DESKTOP=niri"
+            "NIRI_SOCKET"
+          ];
           After = [ "steam-autostart.service" ];
         };
         Service = {

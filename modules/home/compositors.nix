@@ -154,6 +154,18 @@ let
       "${line}\n${builtins.elemAt modBinding 0}Alt+${builtins.elemAt modBinding 1}"
   ) (lib.splitString "\n" niriSharedConfig);
 
+  experimentalShellEnvironment = [
+    "!XDG_CURRENT_DESKTOP=KDE"
+    "|DOTFILES_DESKTOP_SHELL=noctalia"
+    "|DOTFILES_DESKTOP_SHELL=dms"
+  ];
+  experimentalShellGuard = ''
+    case "''${XDG_CURRENT_DESKTOP:-}:''${DOTFILES_DESKTOP_SHELL:-}" in
+      niri:noctalia | niri:dms | mango:noctalia | mango:dms) ;;
+      *) exit 0 ;;
+    esac
+  '';
+
   desktopShellProcess = pkgs.writeShellApplication {
     name = "dotfiles-desktop-shell-process";
     runtimeInputs = [
@@ -162,7 +174,10 @@ let
       pkgs.procps
     ];
     text = ''
-      case "''${DOTFILES_DESKTOP_SHELL:-noctalia}" in
+      # An audio restart may pull this service in during another desktop's
+      # session. Never start our shell or stop KDE's daemon from Plasma.
+      ${experimentalShellGuard}
+      case "$DOTFILES_DESKTOP_SHELL" in
         dms) exec dms run --session ;;
         noctalia)
           # KDE applications may DBus-activate kded6, which can seize the
@@ -232,6 +247,7 @@ let
     name = "dotfiles-start-desktop-shell";
     runtimeInputs = [ pkgs.systemd ];
     text = ''
+      ${experimentalShellGuard}
       # The SDDM wrapper can select the shell before the compositor starts,
       # but WAYLAND_DISPLAY only exists now. Import the completed environment
       # before starting the service so it always targets this session's socket.
@@ -1086,7 +1102,9 @@ in
           "pipewire.service"
           "wireplumber.service"
         ];
-        ConditionEnvironment = "WAYLAND_DISPLAY";
+        # PipeWire also runs in Plasma. Trigger conditions accept either
+        # experimental shell, while all regular conditions must also pass.
+        ConditionEnvironment = [ "WAYLAND_DISPLAY" ] ++ experimentalShellEnvironment;
         After = [
           "graphical-session-pre.target"
           "pipewire.service"
@@ -1117,6 +1135,11 @@ in
         Description = "Polkit agent for experimental compositor sessions";
         PartOf = [ "graphical-session.target" ];
         After = [ "graphical-session.target" ];
+        ConditionEnvironment = [
+          "WAYLAND_DISPLAY"
+          "!XDG_CURRENT_DESKTOP=KDE"
+          "DOTFILES_DESKTOP_SHELL=noctalia"
+        ];
       };
       Service = {
         ExecStart = "${pkgs.hyprpolkitagent}/libexec/hyprpolkitagent";
@@ -1131,7 +1154,8 @@ in
         Description = "Expose Wine and other XEmbed tray icons to the desktop shell";
         PartOf = [ "graphical-session.target" ];
         After = [ "graphical-session.target" ];
-        ConditionEnvironment = "DISPLAY";
+        # Plasma supplies its own XEmbed-to-SNI proxy.
+        ConditionEnvironment = [ "DISPLAY" ] ++ experimentalShellEnvironment;
       };
       Service = {
         ExecStart = lib.getExe wineSniBridge;
@@ -1147,6 +1171,8 @@ in
       Unit = {
         Description = "Flameshot screenshot service";
         PartOf = [ "graphical-session.target" ];
+        # Plasma uses Spectacle and its native screenshot shortcuts.
+        ConditionEnvironment = [ "WAYLAND_DISPLAY" ] ++ experimentalShellEnvironment;
         After = [
           "graphical-session.target"
           "xdg-desktop-portal.service"
@@ -1168,6 +1194,10 @@ in
         Description = "Move Niri workspaces with the physical LG output";
         PartOf = [ "graphical-session.target" ];
         After = [ "graphical-session.target" ];
+        ConditionEnvironment = [
+          "XDG_CURRENT_DESKTOP=niri"
+          "NIRI_SOCKET"
+        ];
       };
       Service = {
         ExecStart = lib.getExe niriFollowPrimaryOutput;
