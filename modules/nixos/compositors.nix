@@ -748,6 +748,15 @@ in
       "org.freedesktop.impl.portal.Screenshot" = "wlr";
     };
 
+    # Plasma's upstream Secret portal chooses KWallet independently of an
+    # application's Libsecret backend. Keep the existing unlocked GNOME
+    # keyring for that interface and preserve KDE's other portal choices.
+    xdg.portal.config.kde = {
+      default = "kde";
+      "org.freedesktop.impl.portal.Settings" = "kde;gtk";
+      "org.freedesktop.impl.portal.Secret" = "gnome-keyring";
+    };
+
     systemd.user.services.dotfiles-niri-portal-ready = {
       description = "Expose Niri screenshot and screencast portals";
       wantedBy = [ "niri.service" ];

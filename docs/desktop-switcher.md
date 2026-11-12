@@ -28,6 +28,9 @@ Plasma starts its own shell, global shortcuts, authentication agent, and KDE
 portals. Niri's extra Alt aliases remain part of Niri's configuration and do not
 become Plasma shortcuts.
 
+Both desktops use the existing GNOME keyring for application credentials. Plasma
+also routes the Secret portal to that keyring; its remaining portals stay with KDE.
+
 Use `desktop-switch --restart` to restart the current desktop, or use
 `desktop-switch --next TARGET` to remember a choice without ending the current
 session. The latter takes effect at the next login or boot.
