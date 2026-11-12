@@ -947,7 +947,6 @@
       "desktop-compositors",
       "sunshine",
       "razer-profiles",
-      "lan-mouse",
       "ipad-display",
       "gaming-launchers",
       "desktop-appearance",
@@ -1244,60 +1243,50 @@
   },
   {
     "id": "lan-mouse",
-    "name": "LAN keyboard and mouse sharing",
-    "purpose": "Run Lan Mouse with its authenticated peer protocol and a tray helper for sharing input between configured machines.",
+    "name": "LAN keyboard and mouse sharing (retired on NixOS)",
+    "purpose": "Historical NixOS Lan Mouse package, background daemon and tray helper, removed at the user request. Managed Mac installation remains independently owned by mac-managed.",
     "capability": "desktop",
     "platforms": [
       "nixos",
       "linux"
     ],
-    "classification": "unreviewed",
+    "classification": "retired",
     "aliases": [],
     "sources": [
-      "scripts/nixos/lan-mouse-tray.py"
+      "scripts/nixos/lan-mouse-tray.py",
+      "docs/lan-mouse.md"
     ],
-    "owns": [
-      "scripts/nixos/lan-mouse-tray.py"
-    ],
+    "owns": [],
     "commands": [
       "lan-mouse",
       "lan-mouse-tray"
     ],
-    "startup": [
-      "lan-mouse.service",
-      "lan-mouse-tray.service"
-    ],
+    "startup": [],
     "effects": [
-      "Uses Breeze-compatible tray icon names in Plasma while preserving Adwaita symbolic icons in Niri."
+      "No longer installs Lan Mouse, starts its services or opens UDP 4242 on Tracer."
     ],
-    "state_locations": [],
+    "state_locations": [
+      "~/.config/lan-mouse/config.toml",
+      "~/.config/lan-mouse/lan-mouse.pem"
+    ],
     "installed_locations": [],
-    "disable": "Remove or disable this component in scripts/nixos/lan-mouse-tray.py, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
+    "disable": "Removed from NixOS at the user request. Preserve local peer configuration and TLS identity; managed Mac installation is unchanged.",
     "verification": {
-      "procedure": "Verify peer authentication and controlled input handoff on both participating machines. Verify the tray icon renders in Plasma Breeze Dark and Niri, including enabled, locked, busy and unavailable states.",
+      "procedure": "Build and switch the full Tracer generation; verify both Lan Mouse units and tray item are absent, no process or UDP 4242 listener remains, and local configuration and TLS identity are unchanged.",
       "last_verified": null,
-      "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
+      "evidence": "User-requested NixOS retirement; removal does not claim an upstream replacement or peer handoff regression acceptance."
     },
     "relationships": [
       "desktop-integration"
     ],
     "runtime": {
-      "mode": "services",
-      "units": [
-        {
-          "unit": "lan-mouse.service",
-          "scope": "user"
-        },
-        {
-          "unit": "lan-mouse-tray.service",
-          "scope": "user"
-        }
-      ]
+      "mode": "unknown",
+      "reason": "Retired on NixOS; no Lan Mouse runtime is expected. Local configuration and identity are retained."
     },
     "replacement": null,
     "desired": {
-      "state": "native-evaluation-required",
-      "evidence": "The native host/profile declarations determine installation and enablement. Catalog classification does not establish desired or running state."
+      "state": "absent",
+      "evidence": "NixOS package, service, tray and firewall declarations removed at the user request; preserved local state is not an installation."
     }
   },
   {
@@ -1703,7 +1692,7 @@
   {
     "id": "gaming-launchers",
     "name": "Native and Proton game entrypoints",
-    "purpose": "Keep declarative launchers and desktop entries for Battle.net, Guild Wars 2, Halo, Fantasy Grounds and Steam, plus explicit game-specific settings and OBS Vulkan capture for Battle.net games.",
+    "purpose": "Keep declarative launchers and desktop entries for Battle.net, Heroes of the Storm, Guild Wars 2, Halo, Fantasy Grounds and Steam, plus explicit game-specific settings and OBS Vulkan capture for Battle.net games.",
     "capability": "gaming",
     "platforms": [
       "nixos",
@@ -1712,10 +1701,12 @@
     "classification": "unreviewed",
     "aliases": [],
     "sources": [
-      "modules/home/gaming.nix"
+      "modules/home/gaming.nix",
+      "assets/icons/heroes-of-the-storm.png"
     ],
     "owns": [
-      "modules/home/gaming.nix"
+      "modules/home/gaming.nix",
+      "assets/icons/heroes-of-the-storm.png"
     ],
     "commands": [
       "battlenet",
@@ -1725,13 +1716,14 @@
     "startup": [],
     "effects": [
       "Steam scale-follow and headless-UI recovery run only in Niri; Plasma retains native window behavior and is not subject to Niri IPC visibility assumptions.",
-      "Battle.net desktop entries reference the official icon extracted from the pinned installer, independent of the selected desktop icon theme."
+      "Battle.net desktop entries reference the official icon extracted from the pinned installer, independent of the selected desktop icon theme.",
+      "Heroes of the Storm uses its official embedded game icon as a repository asset, independent of the Wine prefix and desktop icon theme."
     ],
     "state_locations": [],
     "installed_locations": [],
     "disable": "Remove or disable this component in modules/home/gaming.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Review the listed sources and installed entrypoints on the target host; exercise the documented behavior before recording runtime verification. Build the Battle.net icon asset, verify its PNG dimensions and desktop-entry path, then check the application menu under Plasma Breeze Dark without changing the launcher or Wine prefix.",
+      "procedure": "Review the listed sources and installed entrypoints on the target host; exercise the documented behavior before recording runtime verification. Build the Battle.net icon asset, verify its PNG dimensions and desktop-entry path, then check the application menu under Plasma Breeze Dark without changing the launcher or Wine prefix. Verify the Heroes desktop entry resolves its official 256px PNG and retains the Battle.net launch command.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },

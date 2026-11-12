@@ -721,6 +721,8 @@ in
       xdg.desktopEntries.heroes-of-the-storm = {
         name = "Heroes of the Storm";
         exec = "${lib.getExe battleNetLauncher} --exec=\"launch Hero\"";
+        # Native IDI_HEROES_ICON PNG from HeroesOfTheStorm_x64.exe, build 98348.
+        icon = "${../../assets/icons/heroes-of-the-storm.png}";
         terminal = false;
         categories = [ "Game" ];
       };

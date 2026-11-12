@@ -1980,18 +1980,6 @@
     "anchor": "name = \"razer-profile-tray\";",
     "owner": "desktop-integration"
   },
-  "modules/nixos/desktop.nix::lanMouseTray = pkgs.writeShellApplication {": {
-    "source": "modules/nixos/desktop.nix",
-    "type": "declaration",
-    "anchor": "lanMouseTray = pkgs.writeShellApplication {",
-    "owner": "desktop-integration"
-  },
-  "modules/nixos/desktop.nix::name = \"lan-mouse-tray\";": {
-    "source": "modules/nixos/desktop.nix",
-    "type": "declaration",
-    "anchor": "name = \"lan-mouse-tray\";",
-    "owner": "desktop-integration"
-  },
   "modules/nixos/desktop.nix::migrateDockerDataRoot = pkgs.writeShellApplication {": {
     "source": "modules/nixos/desktop.nix",
     "type": "declaration",
@@ -2014,30 +2002,6 @@
     "source": "modules/nixos/desktop.nix",
     "type": "declaration",
     "anchor": "name = \"finalize-docker-data-root\";",
-    "owner": "desktop-integration"
-  },
-  "modules/nixos/desktop.nix::lanMouse = pkgs.lan-mouse.overrideAttrs (_oldAttrs: rec {": {
-    "source": "modules/nixos/desktop.nix",
-    "type": "declaration",
-    "anchor": "lanMouse = pkgs.lan-mouse.overrideAttrs (_oldAttrs: rec {",
-    "owner": "desktop-integration"
-  },
-  "modules/nixos/desktop.nix::version = \"<native value>\";::occurrence-2": {
-    "source": "modules/nixos/desktop.nix",
-    "type": "declaration",
-    "anchor": "version = \"<native value>\";",
-    "owner": "desktop-integration"
-  },
-  "modules/nixos/desktop.nix::rev = \"<native value>\";::occurrence-2": {
-    "source": "modules/nixos/desktop.nix",
-    "type": "declaration",
-    "anchor": "rev = \"<native value>\";",
-    "owner": "desktop-integration"
-  },
-  "modules/nixos/desktop.nix::prePatch = \"\";": {
-    "source": "modules/nixos/desktop.nix",
-    "type": "declaration",
-    "anchor": "prePatch = \"\";",
     "owner": "desktop-integration"
   },
   "modules/nixos/desktop.nix::(pkgs.sunshine.override {": {
@@ -2286,12 +2250,6 @@
     "anchor": "systemd.user.services.razer-profile-tray = {",
     "owner": "desktop-integration"
   },
-  "modules/nixos/desktop.nix::systemd.user.services.lan-mouse-tray = {": {
-    "source": "modules/nixos/desktop.nix",
-    "type": "declaration",
-    "anchor": "systemd.user.services.lan-mouse-tray = {",
-    "owner": "desktop-integration"
-  },
   "modules/nixos/desktop.nix::systemd.user.services.sunshine.serviceConfig.ExecCondition = lib.mkIf (": {
     "source": "modules/nixos/desktop.nix",
     "type": "declaration",
@@ -2314,12 +2272,6 @@
     "source": "modules/nixos/desktop.nix",
     "type": "declaration",
     "anchor": "systemd.services.sunshine = lib.mkIf sunshinePersistent {",
-    "owner": "desktop-integration"
-  },
-  "modules/nixos/desktop.nix::systemd.user.services.lan-mouse = {": {
-    "source": "modules/nixos/desktop.nix",
-    "type": "declaration",
-    "anchor": "systemd.user.services.lan-mouse = {",
     "owner": "desktop-integration"
   },
   "modules/nixos/desktop.nix::systemd.user.services.openrazer-daemon.serviceConfig = {": {
@@ -4361,11 +4313,6 @@
     "source": "scripts/nixos/keyring-unlock.py",
     "type": "source",
     "owner": "keyring-unlock"
-  },
-  "scripts/nixos/lan-mouse-tray.py": {
-    "source": "scripts/nixos/lan-mouse-tray.py",
-    "type": "source",
-    "owner": "lan-mouse"
   },
   "scripts/nixos/machine-manifest.sh": {
     "source": "scripts/nixos/machine-manifest.sh",

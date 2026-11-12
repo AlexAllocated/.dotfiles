@@ -452,34 +452,6 @@ let
       "$@"
     '';
   };
-  lanMouseTray = pkgs.writeShellApplication {
-    name = "lan-mouse-tray";
-    runtimeInputs = [
-      pkgs.libnotify
-      razerProfileTrayPython
-    ];
-    text = ''
-      export GI_TYPELIB_PATH=${
-        lib.makeSearchPath "lib/girepository-1.0" (
-          map lib.getLib [
-            pkgs.at-spi2-core
-            pkgs.gdk-pixbuf
-            pkgs.glib
-            pkgs.gobject-introspection-unwrapped
-            pkgs.gtk3
-            pkgs.harfbuzz
-            pkgs.libayatana-appindicator
-            pkgs.pango
-          ]
-        )
-      }
-      export XDG_DATA_DIRS=${pkgs.adwaita-icon-theme}/share:${pkgs.gtk3}/share:''${XDG_DATA_DIRS:-}
-      exec ${razerProfileTrayPython}/bin/python3 \
-        ${../../scripts/nixos/lan-mouse-tray.py} \
-        --controller ${lib.getExe lanMouse} \
-        "$@"
-    '';
-  };
   migrateDockerDataRoot = pkgs.writeShellApplication {
     name = "migrate-docker-data-root";
     runtimeInputs = with pkgs; [
@@ -507,24 +479,6 @@ let
       exec ${pkgs.bash}/bin/bash ${../../scripts/nixos/finalize-docker-data-root.sh} "$@"
     '';
   };
-  # nixpkgs is one Lan Mouse release behind. Version 0.11 adds the
-  # authenticated peer protocol and the multi-client configuration used here.
-  lanMouse = pkgs.lan-mouse.overrideAttrs (_oldAttrs: rec {
-    version = "0.11.0";
-    src = pkgs.fetchFromGitHub {
-      owner = "feschber";
-      repo = "lan-mouse";
-      rev = "v${version}";
-      hash = "sha256-6EqA9WfiukOymUT4FkNdMvzmFKByW0LLoI/9sv4TzBU=";
-    };
-    cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
-      inherit src;
-      hash = "sha256-Lxs0qWvNAv4KCeJ+cDBYBzwlbJfQJshcxPRdg9w0szc=";
-    };
-    # Version 0.10 synthesized its version and removed build.rs. Version 0.11
-    # uses that build script for feature detection and generated metadata.
-    prePatch = "";
-  });
   sunshinePackage =
     (pkgs.sunshine.override {
       cudaSupport = true;
@@ -1022,11 +976,6 @@ let
             return 1
             ;;
         esac
-
-        # Lan Mouse's layer-shell backend follows a newly enabled rightmost
-        # output, but 0.11.0 does not move its capture edge back when that
-        # output disappears. Recreate its capture surface after cleanup.
-        systemctl --user try-restart lan-mouse.service || true
       }
 
       if ((wait_for_output)); then
@@ -1548,21 +1497,15 @@ in
         externalInterface = cfg.lanInterface;
         internalInterfaces = [ "wlp8s0" ];
       };
-      # Lan Mouse is a TLS-authenticated, peer-to-peer software KVM. Limit
-      # its discovery/input port to the wired home-LAN interface.
-      firewall.interfaces =
-        (lib.optionalAttrs (cfg.lanInterface != null) {
-          ${cfg.lanInterface}.allowedUDPPorts = [ 4242 ];
-        })
-        // (lib.optionalAttrs cfg.questAccessPoint.enable {
-          wlp8s0 = {
-            allowedTCPPorts = [ 53 ];
-            allowedUDPPorts = [
-              53
-              67
-            ];
-          };
-        });
+      firewall.interfaces = lib.optionalAttrs cfg.questAccessPoint.enable {
+        wlp8s0 = {
+          allowedTCPPorts = [ 53 ];
+          allowedUDPPorts = [
+            53
+            67
+          ];
+        };
+      };
     };
 
     time.timeZone = "America/Denver";
@@ -1997,25 +1940,6 @@ in
       };
     };
 
-    systemd.user.services.lan-mouse-tray = {
-      description = "Lan Mouse right-edge tray toggle";
-      wantedBy = [ "graphical-session.target" ];
-      partOf = [
-        "graphical-session.target"
-        "lan-mouse.service"
-      ];
-      requires = [ "lan-mouse.service" ];
-      after = [
-        "graphical-session.target"
-        "lan-mouse.service"
-      ];
-      serviceConfig = {
-        ExecStart = lib.getExe lanMouseTray;
-        Restart = "on-failure";
-        RestartSec = 2;
-      };
-    };
-
     # Sunshine probes displays and encoders before it runs an application's
     # prep command. Ensure a connected dummy is active first so a headless/sole
     # iPad session remains recoverable after reboot even while the LG is off.
@@ -2133,21 +2057,6 @@ in
         ProtectKernelModules = true;
         ProtectKernelTunables = true;
         RestrictRealtime = false;
-      };
-    };
-
-    # Niri does not implement the InputCapture portal required by
-    # Synergy/Deskflow server mode. Lan Mouse uses niri's supported
-    # layer-shell and wlroots virtual-input protocols instead.
-    systemd.user.services.lan-mouse = {
-      description = "Share keyboard and mouse with LAN peers";
-      wantedBy = [ "graphical-session.target" ];
-      partOf = [ "graphical-session.target" ];
-      after = [ "graphical-session.target" ];
-      serviceConfig = {
-        ExecStart = "${lib.getExe lanMouse} daemon";
-        Restart = "on-failure";
-        RestartSec = 2;
       };
     };
 
@@ -2367,7 +2276,6 @@ in
       gnome-calculator
       krita
       ksnip
-      lanMouse
       linearWebApp
       libimobiledevice
       libva-utils

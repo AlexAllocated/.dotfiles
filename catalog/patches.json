@@ -1366,29 +1366,23 @@
     "source_paths": [
       "modules/nixos/desktop.nix"
     ],
-    "reason": "Use Lan Mouse 0.11 for authenticated peers and multi-client configuration while the selected Nixpkgs version lags; retain its build.rs behavior.",
+    "reason": "Historical NixOS release override, removed with the Lan Mouse workload. Managed Mac has its own independent release pin.",
     "upstream": {
       "url": "https://github.com/feschber/lan-mouse",
       "tracking": "manual",
       "issue": null
     },
     "removal": {
-      "target": "Nixpkgs Lan Mouse with the required release and build script.",
-      "regression": "Build the native package without the override and verify authentication and handoff with both peers.",
+      "target": "Lan Mouse absent from the Tracer generation; managed Mac installation and local identity preserved.",
+      "regression": "Build and switch Tracer, confirm no Lan Mouse package, processes, tray item, user services or UDP 4242 firewall opening; verify preserved configuration and identity.",
       "requires_live": true
     },
-    "classification": "unreviewed",
+    "classification": "retired",
     "review_state": "unknown",
-    "enabled": "declared; selected target and runtime not yet verified",
+    "enabled": "removed from NixOS at user request",
     "last_reviewed": null,
-    "evidence": "Source declaration indexed. No claim that upstream contains the fix or that removal passed validation.",
-    "review_surfaces": [
-      "modules/nixos/desktop.nix::lanMouse = pkgs.lan-mouse.overrideAttrs (_oldAttrs: rec {",
-      "modules/nixos/desktop.nix::version = \"<native value>\";::occurrence-2",
-      "modules/nixos/desktop.nix::rev = \"<native value>\";::occurrence-2",
-      "modules/nixos/desktop.nix::prePatch = \"\";"
-    ],
-    "anchor": "lanMouse ="
+    "evidence": "Retired because the user removed Lan Mouse from Tracer, not because upstream equivalence was established. Verify absence using the component retirement procedure.",
+    "review_surfaces": []
   },
   {
     "id": "flameshot-release-pin",
