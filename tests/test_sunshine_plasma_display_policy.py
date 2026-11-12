@@ -108,11 +108,9 @@ class Tests(unittest.TestCase):
         target, fake = self.setup_policy({"DP-4": physical})
         target.prepare((2732, 2048, 120))
         virtual = fake.outputs[policy.VIRTUAL]
-        self.assertEqual({key: value for key, value in fake.outputs["DP-4"].items() if key != "priority"},
-                         {key: value for key, value in snapshot.items() if key != "priority"})
-        self.assertEqual(fake.outputs["DP-4"]["priority"], 2)
-        self.assertEqual(virtual["priority"], 1)
-        self.assertIn([*policy.KWIN_SHORTCUT, "invokeShortcut", "ss", policy.FOCUS_ACTION, "default"], fake.calls)
+        self.assertEqual(fake.outputs["DP-4"], snapshot)
+        self.assertEqual(virtual["priority"], 2)
+        self.assertFalse(any(call[:len(policy.KWIN_SHORTCUT)] == policy.KWIN_SHORTCUT for call in fake.calls))
         self.assertEqual(policy.current_mode(virtual)["size"], {"width": 2732, "height": 2048})
         self.assertEqual(policy.current_mode(virtual)["refreshRate"], 120)
         self.assertEqual(virtual["scale"], 1.75)
@@ -122,10 +120,71 @@ class Tests(unittest.TestCase):
         target.stop()
         self.assertEqual(fake.outputs["DP-4"], snapshot)
 
+    def test_reconnect_repairs_old_virtual_primary_without_reordering_physical_screens(self):
+        target, fake = self.setup_policy({
+            "DP-4": output(priority=3),
+            "DP-1": output("DP-1", 3, priority=2),
+            policy.VIRTUAL: output(policy.VIRTUAL, 4, 2732, 2048, 120, 1.75, True, priority=1),
+        })
+        target.priorities.write_text(json.dumps({"DP-1": 1, "DP-4": 2}))
+        original_modes = copy.deepcopy(fake.outputs[policy.VIRTUAL]["modes"])
+        for _ in range(2):
+            target.prepare((2732, 2048, 120))
+            self.assertEqual(fake.outputs["DP-1"]["priority"], 1)
+            self.assertEqual(fake.outputs["DP-4"]["priority"], 2)
+            self.assertEqual(fake.outputs[policy.VIRTUAL]["priority"], 3)
+            self.assertEqual(fake.outputs[policy.VIRTUAL]["modes"], original_modes)
+        self.assertFalse(any(call[:len(policy.KWIN_SHORTCUT)] == policy.KWIN_SHORTCUT for call in fake.calls))
+        self.assertEqual(target.state.read_text(), "Virtual-Moonlight\n")
+
+    def test_multiple_physical_screens_keep_user_primary_and_place_stream_beyond_rightmost_screen(self):
+        lg = output(priority=2)
+        other = output("DP-1", 3, 1920, 1080, 60, 1, True, priority=1)
+        other["pos"] = {"x": 2294, "y": 0}
+        snapshots = copy.deepcopy({"DP-4": lg, "DP-1": other})
+        target, fake = self.setup_policy({"DP-4": lg, "DP-1": other})
+        target.prepare((2732, 2048, 120))
+        for name, snapshot in snapshots.items():
+            self.assertEqual(fake.outputs[name], snapshot)
+        self.assertEqual(fake.outputs[policy.VIRTUAL]["priority"], 3)
+        self.assertEqual(fake.outputs[policy.VIRTUAL]["pos"], {"x": 4214, "y": 0})
+
+        # A user can select a different physical primary while streaming.
+        # Reconnecting must preserve that choice rather than restore the snapshot.
+        fake.outputs["DP-4"]["priority"] = 1
+        fake.outputs["DP-1"]["priority"] = 2
+        snapshots = copy.deepcopy({name: fake.outputs[name] for name in ("DP-4", "DP-1")})
+        target.prepare((1920, 1080, 60))
+        for name, snapshot in snapshots.items():
+            self.assertEqual(fake.outputs[name], snapshot)
+        self.assertEqual(fake.outputs[policy.VIRTUAL]["priority"], 3)
+        self.assertFalse(any(call[:len(policy.KWIN_SHORTCUT)] == policy.KWIN_SHORTCUT for call in fake.calls))
+
+    def test_unlisted_active_physical_output_keeps_primary_and_allows_cleanup(self):
+        physical = output("HDMI-A-1", 5, 2560, 1440, 60, 1, False)
+        snapshot = copy.deepcopy(physical)
+        disabled = output()
+        disabled["enabled"] = False
+        disconnected = output("DP-1", 3)
+        disconnected["connected"] = False
+        target, fake = self.setup_policy({"DP-4": disabled, "DP-1": disconnected, "HDMI-A-1": physical})
+        target.prepare((2732, 2048, 120))
+        self.assertEqual(fake.outputs["HDMI-A-1"], snapshot)
+        self.assertEqual(fake.outputs[policy.VIRTUAL]["priority"], 2)
+        self.assertEqual(fake.outputs[policy.VIRTUAL]["pos"], {"x": 2560, "y": 0})
+        self.assertFalse(any(call[:len(policy.KWIN_SHORTCUT)] == policy.KWIN_SHORTCUT for call in fake.calls))
+        self.assertTrue(target.stop())
+        self.assertNotIn(policy.VIRTUAL, fake.outputs)
+        self.assertEqual(target.state.read_text(), "HDMI-A-1\n")
+        self.assertEqual(fake.outputs["HDMI-A-1"], snapshot)
+
     def test_last_output_stays_available_after_disconnect(self):
         target, fake = self.setup_policy({})
         target.prepare((2732, 2048, 120))
         before = copy.deepcopy(fake.outputs[policy.VIRTUAL])
+        self.assertEqual(before["priority"], 1)
+        self.assertEqual(before["pos"], {"x": 0, "y": 0})
+        self.assertIn([*policy.KWIN_SHORTCUT, "invokeShortcut", "ss", policy.FOCUS_ACTION, "default"], fake.calls)
         self.assertFalse(target.stop())
         self.assertEqual(fake.outputs[policy.VIRTUAL], before)
         self.assertTrue(target.pending.exists())
@@ -207,7 +266,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(fake.outputs["DP-4"]["priority"], 1)
         self.assertEqual(fake.outputs["DP-1"]["priority"], 2)
 
-    def test_focus_failure_rolls_back_physical_priority_and_virtual_output(self):
+    def test_missing_focus_service_does_not_block_streaming_alongside_lg(self):
         for missing in (False, True):
             with self.subTest(missing_action=missing):
                 physical = output()
@@ -215,11 +274,11 @@ class Tests(unittest.TestCase):
                 target, fake = self.setup_policy({"DP-4": physical})
                 fake.focus_error = not missing
                 fake.focus_action_present = not missing
-                with self.assertRaises(RuntimeError):
-                    target.prepare((2732, 2048, 120))
-                self.assertEqual(fake.outputs, {"DP-4": before})
-                self.assertEqual(target.state.read_text(), "DP-4\n")
-                self.assertFalse(target.priorities.exists())
+                target.prepare((2732, 2048, 120))
+                self.assertEqual(fake.outputs["DP-4"], before)
+                self.assertEqual(fake.outputs[policy.VIRTUAL]["priority"], 2)
+                self.assertEqual(target.state.read_text(), "Virtual-Moonlight\n")
+                self.assertFalse(any(call[:len(policy.KWIN_SHORTCUT)] == policy.KWIN_SHORTCUT for call in fake.calls))
                 self.assertFalse(target.pending.exists())
 
     def test_headless_focus_failure_preserves_last_output(self):

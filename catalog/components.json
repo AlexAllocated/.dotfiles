@@ -1420,7 +1420,8 @@
     "effects": [
       "Keeps a KWin protocol-owned virtual output alive between headless streams; only that output receives requested client mode, scale and experimental HDR. Physical LG configuration is preserved.",
       "Restarts adaptive capture when its Wayland socket or user-manager invocation changes; bounds shutdown to five seconds before killing only its owned Sunshine child.",
-      "Treats user-manager reloads with unchanged session identity as continuous capture; expected adaptive session retries exit successfully and still restart automatically."
+      "Treats user-manager reloads with unchanged session identity as continuous capture; expected adaptive session retries exit successfully and still restart automatically.",
+      "Keeps connected physical Plasma displays ahead of the Moonlight screen and leaves local focus unchanged; the virtual display is primary only in headless sessions."
     ],
     "state_locations": [
       "~/.config/sunshine",
@@ -1429,7 +1430,7 @@
     "installed_locations": [],
     "disable": "Remove or disable this component in scripts/nixos/sunshine-display-policy.py, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Build Sunshine to run the source-bound C++ patch checks, run display-policy tests, connect two real streaming clients, verify capture and audio, then disconnect the final client and confirm local displays recover. For Plasma, verify actual KWin HDR configuration, 10-bit BT.2020/PQ PipeWire frames and NVENC HDR negotiation; compare rendered HDR pixel values and confirm iPad highlights. Verify sole-output retention, reconnect sizing, second-capture lifetime, LG-on cleanup and Niri fallback. Build success is not live or client visual proof. Run the adaptive supervisor executable regression for cooperative and stuck shutdown, stale-socket manager replacement, bounded manager reads and unrelated-process survival. Verify a user-manager reload preserves the same Sunshine child, while a new manager invocation or missing socket still ends capture; expected exit 75 must not make configuration activation fail.",
+      "procedure": "Build Sunshine to run the source-bound C++ patch checks, run display-policy tests, connect two real streaming clients, verify capture and audio, then disconnect the final client and confirm local displays recover. For Plasma, verify actual KWin HDR configuration, 10-bit BT.2020/PQ PipeWire frames and NVENC HDR negotiation; compare rendered HDR pixel values and confirm iPad highlights. Verify sole-output retention, reconnect sizing, second-capture lifetime, LG-on cleanup and Niri fallback. Build success is not live or client visual proof. Run the adaptive supervisor executable regression for cooperative and stuck shutdown, stale-socket manager replacement, bounded manager reads and unrelated-process survival. Verify a user-manager reload preserves the same Sunshine child, while a new manager invocation or missing socket still ends capture; expected exit 75 must not make configuration activation fail. With the LG enabled, verify Moonlight reconnects preserve the physical primary display and panel, keep capture on the secondary HDR virtual screen, and leave physical mode/scale/HDR unchanged. Verify headless connection still selects and focuses the virtual primary output.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },

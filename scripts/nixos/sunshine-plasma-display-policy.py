@@ -36,7 +36,9 @@ def current_mode(output):
 
 
 def physical_output(outputs, connectors):
-    for name in connectors:
+    fallback = sorted((name for name in outputs if not name.startswith("Virtual-")),
+                      key=lambda name: outputs[name].get("priority", 100))
+    for name in [*connectors, *fallback]:
         output = outputs.get(name, {})
         if output.get("connected") and output.get("enabled") and current_mode(output):
             return name
@@ -94,8 +96,8 @@ class Policy:
     def remember_priorities(self, outputs):
         if self.priorities.exists():
             return
-        # Record the original order once, before making the virtual screen
-        # primary. Reconnects must not replace it with the streaming order.
+        # Keep the original physical order for cleanup, including state left
+        # by older policy versions that made the virtual screen primary.
         physical = {name: output.get("priority", 100) for name, output in outputs.items()
                     if not name.startswith("Virtual-") and output.get("connected")
                     and output.get("enabled") and current_mode(output)}
@@ -153,12 +155,20 @@ class Policy:
             output = self.wait_output(lambda output: matching_mode(output, size))
         mode = matching_mode(output, size)
         outputs = self.outputs()
-        physical = physical_output(outputs, self.connectors)
         self.remember_priorities(outputs)
-        x = right_edge(outputs[physical]) if physical else 0
+        # Capturing the virtual screen does not require it to be primary.
+        # Keep local panels and window placement on the physical desktop;
+        # the sole headless screen still receives primary status and focus.
+        active_others = [item for name, item in outputs.items()
+                         if name != VIRTUAL and item.get("connected")
+                         and item.get("enabled") and current_mode(item)]
+        active_physical = [item for item in active_others
+                           if not item["name"].startswith("Virtual-")]
+        x = max((right_edge(item) for item in active_physical), default=0)
+        priority = len(active_others) + 1 if active_physical else 1
         prefix = f"output.{output['id']}"
         changes = [f"{prefix}.mode.{mode['id']}", f"{prefix}.scale.{VIRTUAL_SCALE}",
-                   f"{prefix}.position.{x},0", f"{prefix}.enable", f"{prefix}.primary"]
+                   f"{prefix}.position.{x},0", f"{prefix}.enable", f"{prefix}.priority.{priority}"]
         # Only our virtual output's HDR state is changed. Capture must keep SDR
         # available for ordinary clients and physical screen sharing.
         if "hdr" in output:
@@ -169,16 +179,15 @@ class Policy:
                          and matching_mode({"modes": [current_mode(output)]} if current_mode(output) else {}, size)
                          and abs(output.get("scale", 0) - VIRTUAL_SCALE) < 0.001
                          and output.get("pos") == {"x": x, "y": 0}
-                         and output.get("priority") == 1
+                         and output.get("priority") == priority
                          and (not self.hdr or (output.get("hdr") is True and output.get("wcg") is True)))
-        try:
-            self.focus_virtual()
-        except RuntimeError as error:
-            if physical:
-                raise
-            # The sole headless output is already the placement target;
-            # do not strand it while Plasma's shortcut service starts.
-            print(f"Plasma headless screen is ready; native focus unavailable: {error}", file=sys.stderr)
+        if not active_physical:
+            try:
+                self.focus_virtual()
+            except RuntimeError as error:
+                # The sole headless output is already the placement target;
+                # do not strand it while Plasma's shortcut service starts.
+                print(f"Plasma headless screen is ready; native focus unavailable: {error}", file=sys.stderr)
         self.save(VIRTUAL)
         return VIRTUAL
 
