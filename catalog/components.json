@@ -920,12 +920,14 @@
     "sources": [
       "modules/nixos/desktop.nix",
       "modules/home/core.nix",
-      "patches/vesktop-discord-deep-links.patch"
+      "patches/vesktop-discord-deep-links.patch",
+      "packages/slack"
     ],
     "owns": [
       "modules/nixos/desktop.nix",
       "modules/home/core.nix",
-      "patches/vesktop-discord-deep-links.patch"
+      "patches/vesktop-discord-deep-links.patch",
+      "packages/slack"
     ],
     "commands": [
       "firefox-focused",
@@ -938,13 +940,14 @@
       "Updates the managed systemd EFI loader while preserving the installer-recorded Windows fallback.",
       "Preserves the existing GNOME Libsecret credential backend across Plasma and Niri sessions; separate web apps retain their explicit backend.",
       "Keeps Plasma reachable after unattended boot by defaulting automatic screen locking, dimming, display shutdown and suspend to disabled; retains manual locking and other PowerDevil controls.",
-      "Starts Slack with GNOME Libsecret and its required runtime library so Plasma launches use the existing unlocked keyring without waiting for KWallet."
+      "Starts Slack with GNOME Libsecret and its required runtime library so Plasma launches use the existing unlocked keyring without waiting for KWallet.",
+      "Declares Slack URI handling and skips redundant Linux protocol registration so normal Slack startup preserves the managed MIME symlink and existing application associations."
     ],
     "state_locations": [],
     "installed_locations": [],
     "disable": "Remove or disable this component in modules/nixos/desktop.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Review the listed sources and installed entrypoints on the target host; exercise the documented behavior before recording runtime verification. For Blender on NVIDIA, enumerate CUDA and OptiX devices and complete a Cycles GPU render with CPU devices disabled; check the live renderer and GPU activity, not only package evaluation. Verify generated Plasma KConfig defaults disable automatic locking and all three power profiles disable idle dimming, display shutdown and suspend; confirm PowerDevil remains enabled and SDDM boots the saved desktop automatically. For Slack, inspect the built wrapper and desktop URI handler, then verify the live process loads libsecret, opens its existing workspace and no longer waits for KWallet; preserve the profile and other applications.",
+      "procedure": "Review the listed sources and installed entrypoints on the target host; exercise the documented behavior before recording runtime verification. For Blender on NVIDIA, enumerate CUDA and OptiX devices and complete a Cycles GPU render with CPU devices disabled; check the live renderer and GPU activity, not only package evaluation. Verify generated Plasma KConfig defaults disable automatic locking and all three power profiles disable idle dimming, display shutdown and suspend; confirm PowerDevil remains enabled and SDDM boots the saved desktop automatically. For Slack, inspect the built wrapper and desktop URI handler, then verify the live process loads libsecret, opens its existing workspace and no longer waits for KWallet; preserve the profile and other applications. For Slack protocol registration, run the source-bound regression against the bundled archive and verify an ordinary installed launch preserves the managed MIME symlink, contents and older backup while showing its window; confirm subsequent Home Manager activation succeeds.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },

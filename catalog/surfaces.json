@@ -4943,5 +4943,10 @@
     "type": "declaration",
     "anchor": "wrapProgram \"$out/bin/slack\" \\",
     "owner": "desktop-integration"
+  },
+  "packages/slack/patch-protocol-registration.cjs": {
+    "source": "packages/slack/patch-protocol-registration.cjs",
+    "type": "source",
+    "owner": "desktop-integration"
   }
 }

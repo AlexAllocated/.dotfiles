@@ -2340,5 +2340,34 @@
     "review_surfaces": [
       "modules/nixos/desktop.nix::slack = prev.slack.overrideAttrs (oldAttrs: {"
     ]
+  },
+  {
+    "id": "slack-protocol-registration",
+    "owner": "desktop-integration",
+    "kind": "inline",
+    "source": "packages/slack/patch-protocol-registration.cjs",
+    "source_paths": [
+      "packages/slack/patch-protocol-registration.cjs",
+      "tests/slack-protocol-registration.cjs",
+      "modules/nixos/desktop.nix",
+      "modules/home/core.nix"
+    ],
+    "reason": "Slack unconditionally re-registers its URI scheme and replaces the managed MIME symlink, blocking later Home Manager activation. Skip only an already-correct Linux registration and preserve first registration, other platforms, WebDriver behavior and archive unpacked files.",
+    "upstream": {
+      "url": "https://slack.com/downloads/linux",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "A vendor Slack bundle with equivalent idempotent Linux registration and proven compatibility with managed MIME configuration.",
+      "regression": "Run tests/slack-protocol-registration.cjs against the actual candidate archive; preserve unpacked file metadata and content. On Tracer verify existing workspace and URI launches, unchanged MIME symlink/inode/content and older backup after startup, then repeat Home Manager activation.",
+      "requires_live": true
+    },
+    "classification": "supported",
+    "review_state": "required",
+    "enabled": "Tracer Slack package post-install step",
+    "last_reviewed": "2026-11-12",
+    "evidence": "Vendor bundle has an unconditional production registration. The source-bound regression fails against the original and passes with the Linux-only guard; packaging preserves unrelated archive and unpacked native content. Live activation verification is recorded separately.",
+    "review_surfaces": []
   }
 ]

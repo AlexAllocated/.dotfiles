@@ -548,6 +548,8 @@ in
         enable = true;
         associations.added = {
           "inode/directory" = [ "org.gnome.Nautilus.desktop" ];
+          "x-scheme-handler/discord" = [ "vesktop.desktop" ];
+          "x-scheme-handler/slack" = [ "slack.desktop" ];
         }
         // lib.genAttrs bittorrentMimeTypes (_: [ "org.qbittorrent.qBittorrent.desktop" ])
         // lib.genAttrs loupeImageMimeTypes (_: [ "org.gnome.Loupe.desktop" ])
@@ -560,6 +562,7 @@ in
           "x-scheme-handler/http" = [ defaultBrowserDesktop ];
           "x-scheme-handler/https" = [ defaultBrowserDesktop ];
           "x-scheme-handler/discord" = [ "vesktop.desktop" ];
+          "x-scheme-handler/slack" = [ "slack.desktop" ];
         }
         // lib.genAttrs bittorrentMimeTypes (_: [ "org.qbittorrent.qBittorrent.desktop" ])
         // lib.genAttrs loupeImageMimeTypes (_: [ "org.gnome.Loupe.desktop" ])

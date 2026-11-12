@@ -14,6 +14,17 @@ let
       commandLineArgs = "--password-store=gnome-libsecret";
     };
     slack = prev.slack.overrideAttrs (oldAttrs: {
+      nativeBuildInputs = (oldAttrs.nativeBuildInputs or [ ]) ++ [
+        prev.asar
+        prev.nodejs
+      ];
+      postInstall = (oldAttrs.postInstall or "") + ''
+        node ${../../packages/slack/patch-protocol-registration.cjs} \
+          ${prev.asar}/lib/node_modules/@electron/asar "$out/lib/slack/resources/app.asar"
+        node ${../../tests/slack-protocol-registration.cjs} \
+          ${prev.asar}/lib/node_modules/@electron/asar "$out/lib/slack/resources/app.asar" \
+          ${../../packages/slack/patch-protocol-registration.cjs}
+      '';
       # Use the established GNOME keyring instead of prompting for KWallet.
       # Electron loads libsecret dynamically, so it must be on Slack's path.
       postFixup = (oldAttrs.postFixup or "") + ''
