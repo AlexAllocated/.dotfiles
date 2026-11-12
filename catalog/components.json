@@ -818,7 +818,9 @@
     "startup": [
       "chatgpt-desktop.service"
     ],
-    "effects": [],
+    "effects": [
+      "Preserves the existing GNOME Libsecret credential backend across Plasma and Niri sessions; separate web apps retain their explicit backend."
+    ],
     "state_locations": [
       "~/.config/ChatGPT",
       "~/.codex (application-owned)"
@@ -929,7 +931,8 @@
     "effects": [
       "Configures graphical applications, wrappers, default file handlers and hardware services.",
       "Installs Blender with CUDA kernels and OptiX support for NVIDIA Cycles rendering.",
-      "Updates the managed systemd EFI loader while preserving the installer-recorded Windows fallback."
+      "Updates the managed systemd EFI loader while preserving the installer-recorded Windows fallback.",
+      "Preserves the existing GNOME Libsecret credential backend across Plasma and Niri sessions; separate web apps retain their explicit backend."
     ],
     "state_locations": [],
     "installed_locations": [],

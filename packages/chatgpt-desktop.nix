@@ -105,6 +105,7 @@ pkgs.stdenvNoCC.mkDerivation {
     makeWrapper "$out/lib/chatgpt/ChatGPT" "$out/bin/chatgpt" \
       "''${gappsWrapperArgs[@]}" \
       --add-flags "--ozone-platform=wayland" \
+      --add-flags "--password-store=gnome-libsecret" \
       --prefix PATH : ${lib.makeBinPath [ pkgs.xdg-utils ]}
   '';
 

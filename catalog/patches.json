@@ -1014,7 +1014,7 @@
       "packages/chatgpt-desktop/patch-bundled-copy.py",
       "packages/chatgpt-desktop/bundled-copy.cjs"
     ],
-    "reason": "Resolve ldd from the Nix closure, repair mutable bundled-plugin staging copies, point the desktop entry at the wrapped launcher and select native Wayland for per-output display scaling.",
+    "reason": "Resolve ldd from the Nix closure, repair mutable bundled-plugin staging copies, point the desktop entry at the wrapped launcher and select native Wayland for per-output display scaling. Keep GNOME Libsecret selected across desktop sessions so existing encrypted profile data continues using its current keyring.",
     "upstream": {
       "url": "https://developers.openai.com/docs/linux/linux-app",
       "tracking": "manual",
@@ -2235,5 +2235,33 @@
     "last_reviewed": null,
     "evidence": "Compiled source-bound tests and isolated SDR/HDR DMA-BUF encoder probes pass. Live desktop/client acceptance remains separate.",
     "review_surfaces": []
+  },
+  {
+    "id": "chrome-keyring-backend",
+    "owner": "desktop-integration",
+    "kind": "inline",
+    "source": "modules/nixos/desktop.nix",
+    "source_paths": [
+      "modules/nixos/desktop.nix"
+    ],
+    "reason": "Preserve Chrome encrypted profile data across Niri/Plasma switching by selecting the existing GNOME Libsecret backend; explicit separate web-app password-store arguments still override the default.",
+    "upstream": {
+      "url": "https://chromium.googlesource.com/chromium/src/+/main/components/os_crypt/sync/key_storage_util_linux.cc",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "Verified upstream desktop-independent keyring selection or an explicitly migrated user profile.",
+      "regression": "Build and inspect Chrome launcher ordering, verify explicit web-app arguments retain their prior backend, and confirm existing sign-ins survive Plasma and Niri sessions without reading secret values.",
+      "requires_live": true
+    },
+    "classification": "supported",
+    "review_state": "required",
+    "enabled": "Tracer workstation package overlay",
+    "last_reviewed": null,
+    "evidence": "Existing profile data uses v11 encryption and unlocked Chrome/Chromium Safe Storage entries are in GNOME Keyring; backend values were not read.",
+    "review_surfaces": [
+      "modules/nixos/desktop.nix::google-chrome = prev.google-chrome.override {"
+    ]
   }
 ]

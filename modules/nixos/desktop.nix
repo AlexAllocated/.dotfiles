@@ -8,6 +8,11 @@
 let
   cfg = config.dotfiles.desktop;
   workstationPackageOverlay = _final: prev: {
+    google-chrome = prev.google-chrome.override {
+      # Preserve the existing encrypted cookies when switching desktop sessions.
+      # Explicit web-app arguments follow this default and may override it.
+      commandLineArgs = "--password-store=gnome-libsecret";
+    };
     xwayland-satellite = prev.xwayland-satellite.overrideAttrs (oldAttrs: {
       # Preserve the native pixel size of fullscreen games on the 175% iPad
       # output; truncating the conversion makes Wine exit fullscreen.

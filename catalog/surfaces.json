@@ -4968,5 +4968,11 @@
     "source": "patches/sunshine-kwin-headless-hdr.patch",
     "type": "source",
     "owner": "sunshine"
+  },
+  "modules/nixos/desktop.nix::google-chrome = prev.google-chrome.override {": {
+    "source": "modules/nixos/desktop.nix",
+    "type": "declaration",
+    "anchor": "google-chrome = prev.google-chrome.override {",
+    "owner": "desktop-integration"
   }
 }
