@@ -99,7 +99,7 @@ def patch(source):
     executors = list(EXECUTOR_CURRENT.finditer(source))
     if (len(bundled) != 1 or len(executors) != 1
             or source.count('async function({executorPluginRoot:') != 1
-            or len(re.findall(r'async function\([\w$]+,[\w$]+\)\{if\("darwin"===', source)) != 1):
+            or len(re.findall(r'async function\([\w$]+,[\w$]+\)\{if\("darwin"===[\w$]+\(\).platform\)return void await [\w$]+\("/usr/bin/ditto",\["--noqtn",', source)) != 1):
         raise ValueError("Expected exactly one copy of each plugin role; review vendor update")
     bundled, executor = bundled[0], executors[0]
     filesystem = executor['filesystem']
