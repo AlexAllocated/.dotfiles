@@ -1171,8 +1171,9 @@ in
       Unit = {
         Description = "Flameshot screenshot service";
         PartOf = [ "graphical-session.target" ];
-        # Plasma uses Spectacle and its native screenshot shortcuts.
-        ConditionEnvironment = [ "WAYLAND_DISPLAY" ] ++ experimentalShellEnvironment;
+        # Keep Flameshot available in Plasma as well as the alternate shells.
+        # Each desktop retains ownership of its screenshot shortcuts and portal.
+        ConditionEnvironment = [ "WAYLAND_DISPLAY" ];
         After = [
           "graphical-session.target"
           "xdg-desktop-portal.service"

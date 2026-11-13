@@ -1198,7 +1198,7 @@
   {
     "id": "flameshot",
     "name": "Wayland screenshots",
-    "purpose": "Patch and launch Flameshot with working Wayland identity, overlay geometry and fractional-scale capture on monitors away from the desktop origin.",
+    "purpose": "Launch Flameshot in Plasma and alternate Wayland desktops with working application identity, overlay geometry and fractional-scale capture on monitors away from the desktop origin.",
     "capability": "desktop",
     "platforms": [
       "nixos",
@@ -1226,12 +1226,17 @@
     "startup": [
       "flameshot.service"
     ],
-    "effects": [],
-    "state_locations": [],
+    "effects": [
+      "Runs the resident screenshot application in Wayland sessions, including Plasma; desktop shortcuts and screenshot portal selection remain owned by the desktop."
+    ],
+    "state_locations": [
+      "~/.config/flameshot/flameshot.ini",
+      "~/Pictures/Screenshots"
+    ],
     "installed_locations": [],
-    "disable": "Remove or disable this component in modules/nixos/desktop.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
+    "disable": "Disable flameshot.service in modules/home/compositors.nix and review the package in modules/nixos/desktop.nix, then use the approved apply flow. Preserve preferences and captures until removal is verified.",
     "verification": {
-      "procedure": "Capture each monitor at its actual scale and origin; verify overlay, toolbar and saved crop.",
+      "procedure": "Verify flameshot.service runs in Plasma and the alternate Wayland session. Invoke the desktop screenshot shortcut, capture each monitor at its actual scale and origin, and verify overlay, toolbar and saved crop without changing the desktop portal backend.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },
