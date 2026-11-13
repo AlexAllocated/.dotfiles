@@ -35,11 +35,74 @@ EXECUTOR = (
 )
 
 
+# Inspected webpack layout in the current official Linux desktop.
+CURRENT_BUNDLED = (
+    'async function(e,t){if("darwin"===tb().platform)return void await '
+    'iX("/usr/bin/ditto",["--noqtn",e,t]);'
+    'if("win32"!==tb().platform)return void await tr().cp(e,t,{recursive:!0,verbatimSymlinks:!0});'
+    'let{copyDirectoryAllowDecryptedDestinationOnEncryptionFailure:n}=await r.e(904).then(r.bind(r,87115));'
+    'await n({copy:()=>tr().cp(e,t,{recursive:!0,verbatimSymlinks:!0}),destination:t,source:e})}'
+)
+CURRENT_EXECUTOR = (
+    'async function({executorPluginRoot:e,resourcesPath:t}){'
+    'let r=await aM({useWsl:!1,resourcesPath:t});return null==r?null:('
+    'await tr().cp(r.cwd,e,{recursive:!0}),'
+    '"win32"!==process.platform&&(r.command=eQ().join(e,eQ().relative(r.cwd,r.command))),'
+    'r.cwd=e,r.enabled=!0,r.env={...r.env,CODEX_APP_TOOLS_CALLER_HOST_ID:e0.iwv},'
+    'await tr().writeFile(eQ().join(e,".mcp.json"),'
+    '`${JSON.stringify({mcpServers:{codex_app:r}},null,2)}\n`,"utf8"),e)}'
+)
+
+
 def rename(source, names):
     return re.sub(r'(?<!\\)[A-Za-z_$][\w$]*', lambda match: names.get(match[0], match[0]), source)
 
 
 class BundledCopyPatchTests(unittest.TestCase):
+
+    def test_current_layout_changes_only_copy_operations(self):
+        source = CURRENT_BUNDLED + CURRENT_EXECUTOR
+        expected = source.replace(
+            'return void await tr().cp(e,t,{recursive:!0,verbatimSymlinks:!0});',
+            'return void (await tr().cp(e,t,{recursive:!0,verbatimSymlinks:!0}),'
+            'await require("./bundled-copy.cjs").makeDirectoryWritable(t));',
+        ).replace(
+            'await tr().cp(r.cwd,e,{recursive:!0})',
+            'await tr().mkdir(e,{recursive:!0}),'
+            'await require("./bundled-copy.cjs").makeDirectoryWritable(e),'
+            'await tr().cp(r.cwd,e,{recursive:!0,verbatimSymlinks:!0}),'
+            'await require("./bundled-copy.cjs").makeDirectoryWritable(e)',
+        )
+        self.assertEqual(PATCH.patch(source), expected)
+        names = {'tr': 'fsNew', 'tb': 'platformNew', 'eQ': 'pathNew', 'r': 'descriptor'}
+        self.assertEqual(PATCH.patch(rename(source, names)), rename(expected, names))
+        with self.assertRaises(ValueError):
+            PATCH.patch(expected)
+
+    def test_current_layout_rejects_changed_semantics_and_duplicate_roles(self):
+        source = CURRENT_BUNDLED + CURRENT_EXECUTOR
+        for before, after in [('recursive:!0', 'recursive:!1'),
+                              ('verbatimSymlinks:!0', 'verbatimSymlinks:!1'),
+                              ('useWsl:!1', 'useWsl:!0'),
+                              ('r.enabled=!0', 'r.enabled=!1')]:
+            with self.subTest(change=before), self.assertRaises(ValueError):
+                PATCH.patch(source.replace(before, after))
+        for extra in [CURRENT_BUNDLED, CURRENT_EXECUTOR,
+                      CURRENT_BUNDLED.replace('verbatimSymlinks:!0', 'verbatimSymlinks:!1')]:
+            with self.assertRaises(ValueError):
+                PATCH.patch(source + extra)
+
+    def test_cli_selects_role_in_multiple_bundles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'early-bootstrap-226.js'
+            other = Path(directory) / 'early-bootstrap.js'
+            source = CURRENT_BUNDLED + CURRENT_EXECUTOR
+            target.write_text(source)
+            other.write_text('unrelated')
+            subprocess.run([sys.executable, '-B', str(PATCHER), str(other), str(target)], check=True)
+            self.assertEqual(target.read_text(), PATCH.patch(source))
+            self.assertEqual(other.read_text(), 'unrelated')
+
     def test_both_inspected_layouts_only_change_the_two_copy_operations(self):
         current = BUNDLED + EXECUTOR
         expected = current.replace(

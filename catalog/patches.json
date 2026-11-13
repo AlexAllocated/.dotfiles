@@ -1001,7 +1001,7 @@
     "review_state": "unknown",
     "enabled": "declared; selected target and runtime not yet verified",
     "last_reviewed": null,
-    "evidence": "Source declaration indexed. No claim that upstream contains the fix or that removal passed validation.",
+    "evidence": "Inspected official desktop browser runtime now forwards networkPolicy on attach, matching the installed Chrome extension contract. Package and live restart validation are tracked separately; do not bypass extension policy checks.",
     "review_surfaces": []
   },
   {
@@ -1029,7 +1029,7 @@
     "review_state": "unknown",
     "enabled": "declared; selected target and runtime not yet verified",
     "last_reviewed": null,
-    "evidence": "Source declaration indexed. No claim that upstream contains the fix or that removal passed validation.",
+    "evidence": "Source declaration indexed. No claim that upstream contains the fix or that removal passed validation. Reviewed current webpack bundle layout; role-based selection retains fail-closed patch matching and source-bound behavioral install checks.",
     "review_surfaces": [
       "packages/chatgpt-desktop.nix::postPatch = ''",
       "packages/chatgpt-desktop.nix::substituteInPlace app-source/node_modules/@parcel/watcher/node_modules/detect-libc/lib/filesystem.js \\",
@@ -1064,7 +1064,7 @@
     "review_state": "required",
     "enabled": "applied by the ChatGPT package postPatch phase",
     "last_reviewed": null,
-    "evidence": "Installed startup exec trace invokes xdg-mime default chatgpt.desktop x-scheme-handler/codex unconditionally. Guard matches exactly one reviewed vendor registration and rejects missing or duplicate source matches; live patched restart remains required.",
+    "evidence": "Installed startup exec trace invokes xdg-mime default chatgpt.desktop x-scheme-handler/codex unconditionally. Guard matches exactly one reviewed vendor registration and rejects missing or duplicate source matches; live patched restart remains required. Reviewed current webpack bundle layout; role-based selection retains fail-closed patch matching and source-bound behavioral install checks.",
     "review_surfaces": []
   },
   {

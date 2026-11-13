@@ -72,3 +72,17 @@ tasks have finished before restarting it. No `~/.codex/config.toml` overrides or
 plugin preference changes are required. A successful package check does not
 prove the restarted app has exposed the tools; verify a real task-tool invocation
 after restart.
+
+## Chrome extension compatibility
+
+If Chrome's tab inventory works but attaching to a tab fails with an undefined
+`timeoutMs` error, check the desktop and browser extension versions together.
+The reviewed older desktop runtime omitted `networkPolicy` from its attach
+message; the newer extension requires that policy. The current pinned official
+desktop includes the matching attach protocol. Do not remove the extension's
+policy check or substitute a permissive policy to make attachment work.
+
+After updating and activating the package, finish active tasks before restarting
+the desktop service. Chrome can remain open. Verify a real tab attachment, DOM
+snapshot, and screenshot in the restarted app; a successful Nix build alone does
+not prove browser control works.

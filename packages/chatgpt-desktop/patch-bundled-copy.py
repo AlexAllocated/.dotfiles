@@ -41,7 +41,7 @@ EXECUTOR = re.compile(
 )
 
 
-def patch(source):
+def patch_legacy(source):
     bundled_matches = list(BUNDLED.finditer(source))
     if len(bundled_matches) != 1 or len(BUNDLED_ROLE.findall(source)) != 1:
         raise ValueError("Expected exactly one Linux bundled-plugin copy; review vendor update")
@@ -70,8 +70,59 @@ def patch(source):
     return source
 
 
+BUNDLED_CURRENT = re.compile(
+    r'async function\((?P<src>[\w$]+),(?P<dst>[\w$]+)\)\{'
+    r'if\("darwin"===(?P<platform>[\w$]+)\(\).platform\)return void await '
+    r'[\w$]+\("/usr/bin/ditto",\["--noqtn",(?P=src),(?P=dst)\]\);'
+    r'if\("win32"!==(?P=platform)\(\).platform\)return void '
+    r'(?P<operation>await (?P<filesystem>[\w$]+\(\))\.cp\('
+    r'(?P=src),(?P=dst),\{recursive:!0,verbatimSymlinks:!0\}\));'
+)
+EXECUTOR_CURRENT = re.compile(
+    r'async function\(\{executorPluginRoot:(?P<dst>[\w$]+),resourcesPath:(?P<resources>[\w$]+)\}\)\{'
+    r'let (?P<descriptor>[\w$]+)=await [\w$]+\(\{useWsl:!1,resourcesPath:(?P=resources)\}\);'
+    r'return null==(?P=descriptor)\?null:\('
+    r'(?P<operation>await (?P<filesystem>[\w$]+\(\))\.cp\((?P=descriptor)\.cwd,(?P=dst),\{recursive:!0\}\)),'
+    r'"win32"!==process.platform&&\((?P=descriptor)\.command=(?P<path>[\w$]+)\(\)\.join\('
+    r'(?P=dst),(?P=path)\(\)\.relative\((?P=descriptor)\.cwd,(?P=descriptor)\.command\)\)\),'
+    r'(?P=descriptor)\.cwd=(?P=dst),(?P=descriptor)\.enabled=!0,'
+    r'(?P=descriptor)\.env=\{\.\.\.(?P=descriptor)\.env,CODEX_APP_TOOLS_CALLER_HOST_ID:[\w$]+\.[\w$]+\},'
+    r'await (?P=filesystem)\.writeFile\((?P=path)\(\)\.join\((?P=dst),"\.mcp\.json"\),'
+    r'`\$\{JSON\.stringify\(\{mcpServers:\{codex_app:(?P=descriptor)\}\},null,2\)\}\n`,"utf8"\),(?P=dst)\)\}'
+)
+
+
+def patch(source):
+    if not BUNDLED_CURRENT.search(source):
+        return patch_legacy(source)
+    bundled = list(BUNDLED_CURRENT.finditer(source))
+    executors = list(EXECUTOR_CURRENT.finditer(source))
+    if (len(bundled) != 1 or len(executors) != 1
+            or source.count('async function({executorPluginRoot:') != 1
+            or len(re.findall(r'async function\([\w$]+,[\w$]+\)\{if\("darwin"===', source)) != 1):
+        raise ValueError("Expected exactly one copy of each plugin role; review vendor update")
+    bundled, executor = bundled[0], executors[0]
+    filesystem = executor['filesystem']
+    if filesystem != bundled['filesystem']:
+        raise ValueError("Bundled and executor copies use different filesystems; review vendor update")
+    destination, descriptor = executor['dst'], executor['descriptor']
+    changes = [
+        (bundled.span('operation'), f'({bundled["operation"]},await require("./bundled-copy.cjs").makeDirectoryWritable({bundled["dst"]}))'),
+        (executor.span('operation'),
+         f'await {filesystem}.mkdir({destination},{{recursive:!0}}),'
+         f'await require("./bundled-copy.cjs").makeDirectoryWritable({destination}),'
+         f'await {filesystem}.cp({descriptor}.cwd,{destination},{{recursive:!0,verbatimSymlinks:!0}}),'
+         f'await require("./bundled-copy.cjs").makeDirectoryWritable({destination})'),
+    ]
+    for (start, end), replacement in sorted(changes, reverse=True):
+        source = source[:start] + replacement + source[end:]
+    return source
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise ValueError("Expected exactly one main bundle; review vendor update")
-    target = pathlib.Path(sys.argv[1])
+    targets = [pathlib.Path(name) for name in sys.argv[1:]]
+    targets = [target for target in targets if 'executorPluginRoot:' in target.read_text()]
+    if len(targets) != 1:
+        raise ValueError("Expected exactly one plugin-copy bundle; review vendor update")
+    target = targets[0]
     target.write_text(patch(target.read_text()))

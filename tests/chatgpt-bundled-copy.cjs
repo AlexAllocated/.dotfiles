@@ -6,21 +6,22 @@ const vm = require("node:vm");
 const { createRequire } = require("node:module");
 
 async function main() {
-	assert.equal(process.argv.length, 3, "Expected exactly one main bundle");
-	const bundlePath = path.resolve(process.argv[2]);
-	const source = await fs.readFile(bundlePath, "utf8");
-	// Locate the reviewed operation by its role, independently of minifier names.
-	const copies = [...source.matchAll(/async function (?<name>[\w$]+)\([\w$]+,[\w$]+\)\{if\((?<platform>[\w$]+)\.default\.platform===`darwin`\)\{await [\w$]+\(`\/usr\/bin\/ditto`,\[`--noqtn`,/g)];
+
+	const bundles = await Promise.all(process.argv.slice(2).map(async name => ({
+		path: path.resolve(name), source: await fs.readFile(name, "utf8")
+	})));
+	const candidates = bundles.filter(bundle => bundle.source.includes("executorPluginRoot:"));
+	assert.equal(candidates.length, 1, "Expected exactly one plugin-copy bundle");
+	const { path: bundlePath, source } = candidates[0];
+	// Execute the actual vendor functions, locating their reviewed roles.
+	const copies = [...source.matchAll(/async function\([\w$]+,[\w$]+\)\{if\("darwin"===(?<platform>[\w$]+)\(\).platform\)return void await [\w$]+\("\/usr\/bin\/ditto",\["--noqtn",[\s\S]*?source:[\w$]+\}\)\}/g)];
 	assert.equal(copies.length, 1, "Expected exactly one bundled-plugin copy function");
-	const start = copies[0].index;
-	const end = source.indexOf("async function ", start + 1);
-	assert(start >= 0 && end > start, "Bundled-plugin copy function must remain identifiable");
-	const copySource = source.slice(start, end);
-	const filesystem = copySource.match(/await (?<name>[\w$]+)\.default\.cp\(/)?.groups.name;
+	const copySource = copies[0][0];
+	const filesystem = copySource.match(/await (?<name>[\w$]+)\(\)\.cp\(/)?.groups.name;
 	assert(filesystem, "Bundled-plugin filesystem must remain identifiable");
 	const copy = vm.runInNewContext(`(${copySource})`, {
-		[copies[0].groups.platform]: { default: { platform: "linux" } },
-		[filesystem]: { default: fs },
+		[copies[0].groups.platform]: () => ({ platform: "linux" }),
+		[filesystem]: () => fs,
 		require: createRequire(bundlePath)
 	});
 	const { makeDirectoryWritable } = createRequire(bundlePath)("./bundled-copy.cjs");
@@ -87,13 +88,11 @@ async function main() {
 
 		// The executor uses a separate copy path, then rewrites .mcp.json.
 		// Also recover runtime directories left read-only by an older build.
-		const executors = [...source.matchAll(/async function (?<name>[\w$]+)\(\{executorPluginRoot:[\w$]+,resourcesPath:[\w$]+\}\)\{let [\w$]+=await (?<resolve>[\w$]+)\(/g)];
+
+		const executors = [...source.matchAll(/async function\(\{executorPluginRoot:[\w$]+,resourcesPath:[\w$]+\}\)\{let [\w$]+=await (?<resolve>[\w$]+)\([\s\S]*?,"utf8"\),[\w$]+\)\}/g)];
 		assert.equal(executors.length, 1, "Expected exactly one executor-plugin copy function");
-		const executorStart = executors[0].index;
-		const executorEnd = source.indexOf("async function ", executorStart + 1);
-		assert(executorStart >= 0 && executorEnd > executorStart);
-		const executorFunction = source.slice(executorStart, executorEnd);
-		const executorPath = executorFunction.match(/\.command=(?<name>[\w$]+)\.default\.join\(/)?.groups.name;
+		const executorFunction = executors[0][0];
+		const executorPath = executorFunction.match(/\.command=(?<name>[\w$]+)\(\)\.join\(/)?.groups.name;
 		const host = executorFunction.match(/CODEX_APP_TOOLS_CALLER_HOST_ID:(?<name>[\w$]+)\.(?<id>[\w$]+)/)?.groups;
 		assert(executorPath && host, "Executor path and caller host must remain identifiable");
 		const executorSource = path.join(temporary, "executor-source");
@@ -106,8 +105,8 @@ async function main() {
 		await fs.chmod(executorSource, 0o555);
 		const makeExecutorCopy = (descriptor) => vm.runInNewContext(`(${executorFunction})`, {
 			[executors[0].groups.resolve]: async () => descriptor(),
-			[filesystem]: { default: fs },
-			[executorPath]: { default: path },
+			[filesystem]: () => fs,
+			[executorPath]: () => path,
 			[host.name]: { [host.id]: "test-host" },
 			process: { platform: "linux" },
 			require: createRequire(bundlePath)

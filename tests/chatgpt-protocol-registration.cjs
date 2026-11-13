@@ -5,17 +5,16 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { spawnSync } = require("node:child_process");
 
-assert.equal(process.argv.length, 3, "Expected exactly one bootstrap bundle");
-const source = fs.readFileSync(process.argv[2], "utf8");
+
+const candidates = process.argv.slice(2).map(name => fs.readFileSync(name, "utf8"))
+	.filter(source => source.includes(".setAsDefaultProtocolClient("));
+assert.equal(candidates.length, 1, "Expected exactly one protocol registration bundle");
+const source = candidates[0];
 // Find the vendor registration routine by its role, not the inserted guard.
-// Running this test against the original bundle must reproduce the overwrite.
-const routines = [...source.matchAll(/function (?<name>[\w$]+)\(\)\{if\(process\.platform===`win32`\)return;let (?<scheme>[\w$]+)=(?<resolve>[\w$]+)\((?<app>[\w$]+)\.isPackaged\);try\{/g)];
+const routines = [...source.matchAll(/registerProtocolClient:(?<routine>function\(\)\{if\("win32"===process.platform\)return;let (?<scheme>[\w$]+)=(?<resolve>[\w$]+)\((?<app>[\w$]+)\.isPackaged\);try\{[\s\S]*?)\},startHandlingNativeUrls:/g)];
 assert.equal(routines.length, 1, "Expected exactly one protocol registration routine");
-const start = routines[0].index;
-const end = source.indexOf("function ", start + 1);
-assert(end > start, "Registration routine must remain independently executable");
-const routine = source.slice(start, end);
-const logger = routine.match(/(?<name>[\w$]+)\.warning\(`Failed to register protocol handler`/)?.groups.name;
+const routine = routines[0].groups.routine + "}";
+const logger = routine.match(/(?<name>[\w$]+)\.warning\("Failed to register protocol handler"/)?.groups.name;
 assert(logger, "Registration failure logger must remain identifiable");
 
 function register({ platform = "linux", packaged = true, registered = false, setter = () => true } = {}) {

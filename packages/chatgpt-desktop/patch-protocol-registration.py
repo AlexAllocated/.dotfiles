@@ -14,8 +14,16 @@ REGISTRATION = re.compile(
 )
 
 
+CURRENT = re.compile(
+    r'registerProtocolClient:function\(\)\{if\("win32"===process.platform\)return;'
+    r'let (?P<scheme>[\w$]+)=[\w$]+\((?P<app>[\w$]+)\.isPackaged\);try\{'
+    r'(?P<operation>(?P=app)\.setAsDefaultProtocolClient\((?P=scheme)\))'
+    r'\|\|[\w$]+\.warning\("Failed to register protocol handler",'
+)
+
+
 def patch(source):
-    matches = list(REGISTRATION.finditer(source))
+    matches = list(REGISTRATION.finditer(source)) + list(CURRENT.finditer(source))
     if len(matches) != 1 or source.count(".setAsDefaultProtocolClient(") != 1:
         raise ValueError("Expected exactly one protocol registration; review vendor update")
     match = matches[0]
@@ -28,7 +36,9 @@ def patch(source):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    targets = [pathlib.Path(name) for name in sys.argv[1:]]
+    targets = [target for target in targets if '.setAsDefaultProtocolClient(' in target.read_text()]
+    if len(targets) != 1:
         raise ValueError("Expected exactly one bootstrap bundle; review vendor update")
-    target = pathlib.Path(sys.argv[1])
+    target = targets[0]
     target.write_text(patch(target.read_text()))

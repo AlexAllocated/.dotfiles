@@ -832,7 +832,7 @@
     "installed_locations": [],
     "disable": "Remove or disable this component in packages/chatgpt-desktop.nix, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Run watcher, bundled-copy and supervisor tests, then open the actual app and verify native Wayland scaling, session handoff and writable plugin staging. Verify KDE session markers reach the launched app, clear on a Niri handoff, and an external HTTPS link opens the configured Chrome browser. Run the source-bound protocol registration tests, then start the packaged app with codex:// already registered and confirm the MIME symlink and older backup remain unchanged. Verify missing registration still succeeds and another full host activation does not hit a MIME backup collision.",
+      "procedure": "Run watcher, bundled-copy and supervisor tests, then open the actual app and verify native Wayland scaling, session handoff and writable plugin staging. Verify KDE session markers reach the launched app, clear on a Niri handoff, and an external HTTPS link opens the configured Chrome browser. Run the source-bound protocol registration tests, then start the packaged app with codex:// already registered and confirm the MIME symlink and older backup remain unchanged. Verify missing registration still succeeds and another full host activation does not hit a MIME backup collision. After desktop or Chrome extension updates, verify a Chrome tab attachment, DOM snapshot and screenshot using the live browser-control tool.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },
