@@ -479,6 +479,7 @@ in
     haloCampaignEvolved.enable = lib.mkEnableOption "the optimized Halo: Campaign Evolved preset";
     steamAutostart.enable = lib.mkEnableOption "silent Steam startup with the graphical session";
     curseforge.enable = lib.mkEnableOption "the official CurseForge addon manager";
+    tradeskillmaster.enable = lib.mkEnableOption "the TradeSkillMaster desktop companion";
     guildWars2.enable = lib.mkEnableOption "the standalone ArenaNet Guild Wars 2 launcher using UMU/GE-Proton";
     fantasyGrounds.enable = lib.mkEnableOption "the native Fantasy Grounds VTT installer and launcher";
     battleNet = {
@@ -550,6 +551,10 @@ in
         "x-scheme-handler/cfauth" = [ "curseforge.desktop" ];
         "x-scheme-handler/curseforge-checkout" = [ "curseforge.desktop" ];
       };
+    })
+
+    (lib.mkIf (linuxWorkstation && cfg.tradeskillmaster.enable) {
+      home.packages = [ (pkgs.callPackage ../../packages/tradeskillmaster.nix { }) ];
     })
 
     (lib.mkIf haloEnabled {

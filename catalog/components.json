@@ -3711,5 +3711,51 @@
       "state": "native-evaluation-required",
       "evidence": "Enabled for tracer in the native Home Manager configuration."
     }
+  },
+  {
+    "id": "tradeskillmaster",
+    "name": "TradeSkillMaster desktop companion",
+    "purpose": "Provide the official Linux companion for WoW addon installation and auction pricing.",
+    "capability": "gaming",
+    "platforms": [
+      "nixos",
+      "linux"
+    ],
+    "classification": "supported",
+    "aliases": [],
+    "sources": [
+      "packages/tradeskillmaster.nix"
+    ],
+    "owns": [
+      "packages/tradeskillmaster.nix"
+    ],
+    "commands": [
+      "tradeskillmaster"
+    ],
+    "startup": [],
+    "effects": [],
+    "state_locations": [
+      "~/.config/tradeskillmaster"
+    ],
+    "installed_locations": [
+      "TradeSkillMaster.desktop"
+    ],
+    "disable": "Disable dotfiles.gaming.tradeskillmaster.enable and rebuild Tracer; preserve companion settings and WoW addon data.",
+    "verification": {
+      "procedure": "Build the complete Tracer generation, launch the companion, and verify the Forever addons on disk. Account sign-in and in-game data require user acceptance.",
+      "last_verified": null,
+      "evidence": "Companion reached the login screen; TSM 4.15.7 installed in the active Forever AddOns directory. Account sign-in, AppHelper and in-game pricing still pending."
+    },
+    "relationships": [
+      "gaming-launchers"
+    ],
+    "runtime": {
+      "mode": "manual"
+    },
+    "replacement": null,
+    "desired": {
+      "state": "native-evaluation-required",
+      "evidence": "The native host/profile declarations determine installation and enablement. Catalog classification does not establish desired or running state."
+    }
   }
 ]

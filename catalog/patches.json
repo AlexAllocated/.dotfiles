@@ -2369,5 +2369,35 @@
     "last_reviewed": "2026-11-12",
     "evidence": "Vendor bundle has an unconditional production registration. The source-bound regression fails against the original and passes with the Linux-only guard; packaging preserves unrelated archive and unpacked native content. Live activation verification is recorded separately.",
     "review_surfaces": []
+  },
+  {
+    "id": "tradeskillmaster-appimage-pin",
+    "owner": "tradeskillmaster",
+    "kind": "pin",
+    "source": "packages/tradeskillmaster.nix",
+    "source_paths": [
+      "packages/tradeskillmaster.nix"
+    ],
+    "reason": "Pin the official Linux companion, route its desktop entry through the Nix wrapper, and use Secret Service to avoid the observed KDE legacy-wallet startup hang.",
+    "upstream": {
+      "url": "https://tradeskillmaster.com/download",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "Native package with a stable versioned source and working desktop launcher.",
+      "regression": "Build the pinned source and open the actual client to verify game/add-on discovery.",
+      "requires_live": true
+    },
+    "classification": "supported",
+    "review_state": "required",
+    "enabled": "dotfiles.gaming.tradeskillmaster.enable",
+    "last_reviewed": null,
+    "evidence": "Companion 1.0.11 reached its login screen using --password-store=gnome-libsecret; default wallet selection stalled with KWallet D-Bus timeouts.",
+    "review_surfaces": [
+      "packages/tradeskillmaster.nix::version = \"<native value>\";",
+      "packages/tradeskillmaster.nix::substituteInPlace $out/share/applications/TradeSkillMaster.desktop \\"
+    ],
+    "anchor": "src ="
   }
 ]

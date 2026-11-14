@@ -4948,5 +4948,46 @@
     "source": "packages/slack/patch-protocol-registration.cjs",
     "type": "source",
     "owner": "desktop-integration"
+  },
+  "packages/tradeskillmaster.nix": {
+    "source": "packages/tradeskillmaster.nix",
+    "type": "source",
+    "owner": "tradeskillmaster"
+  },
+  "packages/tradeskillmaster.nix::version = \"<native value>\";": {
+    "source": "packages/tradeskillmaster.nix",
+    "type": "declaration",
+    "anchor": "version = \"<native value>\";",
+    "owner": "tradeskillmaster"
+  },
+  "packages/tradeskillmaster.nix::url = \"https://tsm-desktop-app-builds-production.nyc3.cdn.digitaloceanspaces.com/versions/${version}/TradeSkillMaster.AppImage\";": {
+    "source": "packages/tradeskillmaster.nix",
+    "type": "declaration",
+    "anchor": "url = \"https://tsm-desktop-app-builds-production.nyc3.cdn.digitaloceanspaces.com/versions/${version}/TradeSkillMaster.AppImage\";",
+    "owner": "tradeskillmaster"
+  },
+  "packages/tradeskillmaster.nix::substituteInPlace $out/share/applications/TradeSkillMaster.desktop \\": {
+    "source": "packages/tradeskillmaster.nix",
+    "type": "declaration",
+    "anchor": "substituteInPlace $out/share/applications/TradeSkillMaster.desktop \\",
+    "owner": "tradeskillmaster"
+  },
+  "packages/tradeskillmaster.nix::makeWrapper,": {
+    "source": "packages/tradeskillmaster.nix",
+    "type": "declaration",
+    "anchor": "makeWrapper,",
+    "owner": "tradeskillmaster"
+  },
+  "packages/tradeskillmaster.nix::nativeBuildInputs = [ makeWrapper ];": {
+    "source": "packages/tradeskillmaster.nix",
+    "type": "declaration",
+    "anchor": "nativeBuildInputs = [ makeWrapper ];",
+    "owner": "tradeskillmaster"
+  },
+  "packages/tradeskillmaster.nix::wrapProgram $out/bin/tradeskillmaster --add-flags --password-store=gnome-libsecret": {
+    "source": "packages/tradeskillmaster.nix",
+    "type": "declaration",
+    "anchor": "wrapProgram $out/bin/tradeskillmaster --add-flags --password-store=gnome-libsecret",
+    "owner": "tradeskillmaster"
   }
 }

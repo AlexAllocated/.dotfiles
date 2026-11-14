@@ -420,6 +420,7 @@ in
             # reported. Preserve room for the desktop and active screen streams.
             battleNet.diabloReportedVramMiB = 8192;
             curseforge.enable = true;
+            tradeskillmaster.enable = true;
             guildWars2.enable = true;
             fantasyGrounds.enable = true;
           };
