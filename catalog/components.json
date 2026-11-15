@@ -1349,7 +1349,8 @@
     ],
     "effects": [
       "Applies the selected software mappings and supported mouse onboard settings at startup, on device reconnection and when explicitly requested.",
-      "Automatic reapplication preserves healthy unchanged mappings using the published transaction, generated profile contents, physical device identities and live injector identities; explicit profile application remains forceful."
+      "Automatic reapplication preserves healthy unchanged mappings using the published transaction, generated profile contents, physical device identities and live injector identities; explicit profile application remains forceful.",
+      "Finishes mouse hardware and interface preparation before switching software injection. Preparation failures preserve existing keypad and keyboard injectors and limit any restoration attempt to mouse hardware."
     ],
     "state_locations": [
       "~/.config/input-remapper-2",
@@ -1359,7 +1360,7 @@
     "installed_locations": [],
     "disable": "Remove or disable this component in scripts/nixos/razer-editor-model.py, review its relationships, then use the approved apply flow. Preserve its state until removal is verified.",
     "verification": {
-      "procedure": "Run Razer model, editor, profile and onboard tests, catalog validation and controller tests. Build and switch the complete Tracer generation, then verify automatic reapplication retains the current transaction and injector PIDs for unchanged healthy mappings. Verify changed configuration, device reconnects and stopped injectors still require application, explicit application remains forceful, and selected bindings work on the actual devices.",
+      "procedure": "Run Razer model, editor, profile and onboard tests, catalog validation and controller tests. Verify mouse timeouts and interface preparation failures leave published software profiles and unaffected injectors unchanged, including receiver aliases. Build and switch the complete Tracer generation, then verify automatic reapplication retains the current transaction and injector PIDs for unchanged healthy mappings. Verify changed configuration, device reconnects and stopped injectors still require application, explicit application remains forceful, and selected bindings work on the actual devices.",
       "last_verified": null,
       "evidence": "Source indexed during the rewrite. No fresh live acceptance or retirement decision is claimed."
     },

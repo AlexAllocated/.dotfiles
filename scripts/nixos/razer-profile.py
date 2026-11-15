@@ -21,6 +21,12 @@ class MouseInterfaceUnavailable(RuntimeError):
     pass
 
 
+class ProfilePreparationFailed(RuntimeError):
+    def __init__(self, error, mouse_attempted):
+        super().__init__(str(error))
+        self.mouse_attempted = mouse_attempted
+
+
 def load_module(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -283,21 +289,31 @@ def reapply_is_current(source, state, config, manifest, name):
         return False
 
 
+def apply_mouse_profile(source, state_file, name, hardware, attempts):
+    run(hardware, "--profiles-dir", str(source / "hardware"),
+        "--state-file", str(state_file),
+        "--attempts", str(attempts), "apply-profile", name)
+
+
 def apply(source, state, manifest, name, hardware, attempts):
-    devices = connected(manifest, run("input-remapper-control", "--list-devices").splitlines())
-    if not devices:
-        raise RuntimeError("No supported Razer devices are connected")
-    transaction = prepare(source, state, manifest, name, devices)
+    mouse_attempted = False
+    try:
+        devices = connected(manifest, run("input-remapper-control", "--list-devices").splitlines())
+        if not devices:
+            raise RuntimeError("No supported Razer devices are connected")
+        transaction = prepare(source, state, manifest, name, devices)
+        if "keypad" in devices:
+            bind_keypad_thumb_presets(transaction / "presets" / devices["keypad"], devices["keypad"])
+        if "mouse" in devices:
+            # A sleeping wireless mouse still exposes its receiver. Finish its
+            # fallible hardware work before stopping unrelated working inputs.
+            mouse_attempted = True
+            apply_mouse_profile(source, transaction / "hardware-current", name, hardware, attempts)
+            bind_mouse_presets(transaction / "presets" / devices["mouse"], devices["mouse"])
+    except Exception as error:
+        raise ProfilePreparationFailed(error, mouse_attempted) from error
     for group in devices.values():
         bus("stop_injecting", "s", group)
-    if "mouse" in devices:
-        run(hardware, "--profiles-dir", str(source / "hardware"),
-            "--state-file", str(transaction / "hardware-current"),
-            "--attempts", str(attempts), "apply-profile", name)
-        folder = transaction / "presets" / devices["mouse"]
-        bind_mouse_presets(folder, devices["mouse"])
-    if "keypad" in devices:
-        bind_keypad_thumb_presets(transaction / "presets" / devices["keypad"], devices["keypad"])
     bus("set_config_dir", "s", str(transaction))
     started = []
     try:
@@ -430,6 +446,22 @@ def execute(args):
     try:
         transaction = apply(args.source, args.state, manifest, name, args.hardware, args.attempts)
         publish_config(args.config, transaction, args.state)
+    except ProfilePreparationFailed as error:
+        # No software injection was switched. A full rollback would needlessly
+        # stop the keypad again and can fail on the same unavailable mouse.
+        detail = f"Profile preparation failed before switching input mappings: {error}"
+        if error.mouse_attempted:
+            # A failed command may have reached the mouse before reporting an
+            # error. Restore that hardware only, and distrust the old receipt.
+            (args.state / "runtime.json").unlink(missing_ok=True)
+            try:
+                with tempfile.TemporaryDirectory(prefix="hardware-restore-", dir=args.state) as temporary:
+                    apply_mouse_profile(rollback_source, Path(temporary) / "current",
+                                        previous, args.hardware, args.attempts)
+            except Exception as rollback:
+                raise RuntimeError(f"{detail}; mouse restore failed: {rollback}") from error
+            detail += f"; restored mouse profile {previous}"
+        raise RuntimeError(detail) from error
     except Exception as error:
         try:
             restored = apply(rollback_source, args.state, rollback_manifest, previous, args.hardware, args.attempts)

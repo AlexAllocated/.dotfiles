@@ -202,6 +202,101 @@ class RazerProfiles(unittest.TestCase):
         self.assertNotIn("start_injecting", [call.args[0] for call in bus.call_args_list])
         self.assertEqual(json.loads((state / "applied.json").read_text())["profile"], "Heroes")
 
+    def published_wow(self):
+        state = self.root / "state"
+        state.mkdir()
+        transaction = CONTROL.prepare(self.generated, state, self.manifest, "WoW", IMPORTER.DEVICES)
+        config = self.root / "config"
+        CONTROL.publish_config(config, transaction, state)
+        (state / "current").write_text("WoW\n")
+        (state / "applied.json").write_text('{"profile":"WoW"}\n')
+        (state / "runtime.json").write_text('{"receipt":"previous"}\n')
+        args = SimpleNamespace(source=self.generated, state=state, config=config,
+                               command="apply-profile", profile="Heroes", hardware="hardware", attempts=1)
+        return args, transaction
+
+    def test_mouse_timeout_keeps_published_profile_and_unaffected_injectors(self):
+        args, transaction = self.published_wow()
+        # The receiver's newly discovered alias differs from the published one.
+        available = ["Razer Razer Basilisk V3 Pro 35K", IMPORTER.DEVICES["keypad"]]
+        hardware_profiles = []
+        def run(*command):
+            if command[0] == "input-remapper-control":
+                return "\n".join(available)
+            if command[-1] == "validate":
+                return ""
+            hardware_profiles.append(command[-1])
+            raise RuntimeError("receiver Status.TIMEOUT")
+        with patch.object(CONTROL, "run", side_effect=run), \
+             patch.object(CONTROL, "bus") as bus, \
+             patch.object(CONTROL, "mouse_interfaces", return_value=[({1: list(range(256)), 17: [0]}, "boot")]):
+            with self.assertRaisesRegex(RuntimeError, "before switching input mappings.*mouse restore failed"):
+                CONTROL.execute(args)
+        bus.assert_not_called()
+        self.assertEqual(hardware_profiles, ["Heroes", "WoW"])
+        self.assertEqual(args.config.resolve(), transaction)
+        self.assertEqual((args.state / "current").read_text(), "WoW\n")
+        self.assertEqual((args.state / "applied.json").read_text(), '{"profile":"WoW"}\n')
+        self.assertFalse((args.state / "runtime.json").exists())
+
+    def test_mouse_rebind_failure_restores_hardware_without_switching_inputs(self):
+        args, transaction = self.published_wow()
+        hardware_profiles = []
+        def run(*command):
+            if command[0] == "input-remapper-control":
+                return IMPORTER.DEVICES["mouse"]
+            if command[-1] != "validate":
+                hardware_profiles.append(command[-1])
+            return ""
+        with patch.object(CONTROL, "run", side_effect=run), \
+             patch.object(CONTROL, "bus") as bus, \
+             patch.object(CONTROL, "bind_mouse_presets", side_effect=CONTROL.MouseInterfaceUnavailable("udev timeout")):
+            with self.assertRaisesRegex(RuntimeError, "before switching input mappings.*restored mouse profile WoW"):
+                CONTROL.execute(args)
+        bus.assert_not_called()
+        self.assertEqual(hardware_profiles, ["Heroes", "WoW"])
+        self.assertEqual(args.config.resolve(), transaction)
+        self.assertEqual((args.state / "current").read_text(), "WoW\n")
+        self.assertFalse((args.state / "runtime.json").exists())
+
+    def test_invalid_keypad_interface_leaves_hardware_and_injectors_alone(self):
+        args, transaction = self.published_wow()
+        with patch.object(CONTROL, "run", return_value="\n".join(IMPORTER.DEVICES.values())) as run, \
+             patch.object(CONTROL, "bus") as bus, \
+             patch.object(CONTROL, "mouse_interfaces", return_value=[]):
+            with self.assertRaisesRegex(RuntimeError, "before switching input mappings.*Tartarus thumb"):
+                CONTROL.execute(args)
+        bus.assert_not_called()
+        self.assertFalse(any("apply-profile" in call.args for call in run.call_args_list))
+        self.assertEqual(args.config.resolve(), transaction)
+        self.assertEqual((args.state / "runtime.json").read_text(), '{"receipt":"previous"}\n')
+
+    def test_hardware_preparation_precedes_input_switch_with_current_mouse_alias(self):
+        state = self.root / "state"
+        alias = "Razer Razer Basilisk V3 Pro 35K"
+        available = [alias, IMPORTER.DEVICES["keypad"]]
+        events = []
+        def run(*command):
+            if command[0] == "input-remapper-control":
+                return "\n".join(available)
+            events.append(("hardware", command[-1]))
+            return ""
+        def bus(method, signature=None, *arguments):
+            events.append((method, *arguments))
+            return "b true" if method == "start_injecting" else 's "RUNNING"'
+        interfaces = [({1: list(range(256)), 17: [0]}, "boot"),
+                      ({1: list(range(256, 280)), 2: [0, 1, 6]}, "mouse")]
+        with patch.object(CONTROL, "run", side_effect=run), \
+             patch.object(CONTROL, "bus", side_effect=bus), \
+             patch.object(CONTROL, "mouse_interfaces", return_value=interfaces):
+            transaction = CONTROL.apply(self.generated, state, self.manifest, "WoW", "hardware", 1)
+        self.assertEqual(events[0], ("hardware", "WoW"))
+        self.assertIn(("stop_injecting", alias), events)
+        self.assertIn(("start_injecting", IMPORTER.DEVICES["keypad"], "WoW"), events)
+        self.assertTrue((transaction / "presets" / alias / "WoW.json").exists())
+        applied = json.loads((state / "applied.json").read_text())
+        self.assertEqual(applied["devices"]["mouse"], alias)
+
     def test_hid_rebind_waits_without_reapplying_hardware(self):
         keyboard = ({1: list(range(256)), 17: [0]}, "keyboard")
         pointer = ({1: list(range(256, 280)), 2: [0, 1, 6]}, "mouse")
