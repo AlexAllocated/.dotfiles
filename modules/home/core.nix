@@ -464,6 +464,11 @@ in
     programs.home-manager.enable = true;
     xdg = {
       enable = true;
+      # KDE's application index otherwise omits installed apps when a caller
+      # outside the Plasma session lacks XDG_MENU_PREFIX (for example ChatGPT).
+      configFile."menus/applications.menu" = lib.mkIf (profile == "nixos-desktop") {
+        source = "${pkgs.kdePackages.plasma-workspace}/etc/xdg/menus/plasma-applications.menu";
+      };
       configFile."qBittorrent/themes/gruvbox-dark.qbtheme" = lib.mkIf (profile == "nixos-desktop") {
         source = qbittorrentGruvboxTheme;
       };
