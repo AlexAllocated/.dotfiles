@@ -353,6 +353,14 @@ class RazerProfiles(unittest.TestCase):
                          {"mouse": "Razer Razer Basilisk V3 Pro 35K"})
         self.assertEqual(CONTROL.connected(self.manifest, ["Generic Mouse"]), {})
 
+    def test_cable_takes_priority_with_receiver_still_connected(self):
+        wired = self.manifest["devices"]["mouse"]
+        receiver = "Razer Razer Basilisk V3 Pro 35K"
+        for available in ([receiver, wired], [wired, receiver]):
+            with self.subTest(available=available):
+                self.assertEqual(CONTROL.connected(self.manifest, available), {"mouse": wired})
+        self.assertEqual(CONTROL.connected(self.manifest, [receiver]), {"mouse": receiver})
+
     def test_each_transaction_has_unique_shift_state_and_all_presets(self):
         devices = self.manifest["devices"]
         first = CONTROL.prepare(self.generated, self.root, self.manifest, "Satisfactory", devices)
@@ -505,6 +513,25 @@ class ReapplyGuard(unittest.TestCase):
             with self.subTest(devices=value):
                 self.mock_run.return_value = value
                 self.assertFalse(self.current())
+
+    def test_both_cable_transitions_require_reapply_with_receiver_still_present(self):
+        # Both transports can belong to the same logical device group. Merely
+        # checking that the group is RUNNING misses an injector on the old cable.
+        wired = {"event": "event20", "sysfs": "/devices/usb/wired/input20",
+                 "rdev": 124, "inode": 201}
+        self.physical["keyboard"].append(wired)
+        self.record()
+        self.physical["keyboard"].remove(wired)
+        self.assertFalse(self.current())
+        # Once the surviving transport is reconciled, duplicate events are safe.
+        self.record()
+        self.assertTrue(self.current())
+        # Plugging the cable back in must also invalidate the wireless receipt,
+        # even if input-remapper merges both transports under one group name.
+        self.physical["keyboard"].append(wired)
+        self.assertFalse(self.current())
+        self.record()
+        self.assertTrue(self.current())
 
     def test_unhealthy_injector_or_missing_observation_cannot_skip(self):
         self.record()

@@ -1351,6 +1351,7 @@
     ],
     "effects": [
       "Applies the selected software mappings and supported mouse onboard settings at startup, on device reconnection and when explicitly requested.",
+      "Basilisk USB removal queues the same bounded reconciler so unplugging the cable switches mappings to an already-connected wireless receiver; the rule uses removal-event properties and never restarts an in-progress application.",
       "Automatic reapplication preserves healthy unchanged mappings using the published transaction, generated profile contents, physical device identities and live injector identities; explicit profile application remains forceful.",
       "Finishes mouse hardware and interface preparation before switching software injection. Preparation failures preserve existing keypad and keyboard injectors and limit any restoration attempt to mouse hardware."
     ],

@@ -46,6 +46,15 @@ The recovered Synapse 4 profiles are tracked under
 
 ## Using the migrated profiles
 
+On Tracer, switching the Basilisk between its cable and the wireless receiver
+automatically reapplies the selected profile. Cable removal queues reconciliation
+even when the receiver was already plugged in; reconnecting either transport
+uses the existing device-add rule. The service waits for devices to settle and
+uses bounded retries. Repeated events leave healthy, unchanged mappings alone.
+After a handoff, allow a few seconds before using mapped buttons. If recovery
+fails, inspect `journalctl -u razer-basilisk-linux-bindings.service` and retry with
+`razer-profile reapply-profile`.
+
 1. Open **Input Remapper** from the application launcher.
 2. Select the Basilisk, Tartarus, or Huntsman.
 3. Select a migrated profile and choose **Apply**.

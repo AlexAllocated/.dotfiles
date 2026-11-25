@@ -2124,6 +2124,11 @@ in
       ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="1532", ATTR{idProduct}=="${
         if cfg.unifiedRazerProfiles then "00d[67]|0244|0266" else "00d[67]"
       }", TAG+="systemd", ENV{SYSTEMD_WANTS}+="razer-basilisk-linux-bindings.service"
+      # The wireless receiver may already be present when the cable is removed.
+      # SYSTEMD_WANTS only handles activation, and sysfs attributes disappear on
+      # removal. Match the USB event's PRODUCT instead and queue the existing
+      # bounded, idempotent reconciler without blocking udev or restarting it.
+      ACTION=="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{PRODUCT}=="1532/d[67]/*", RUN+="${pkgs.systemd}/bin/systemctl --no-block start razer-basilisk-linux-bindings.service"
       SUBSYSTEMS=="input", ATTRS{name}=="Sunshine X-Box One (virtual) pad*", GROUP="input", MODE="0660", TAG+="uaccess"
       SUBSYSTEMS=="input", ATTRS{name}=="Sunshine gamepad (virtual) motion sensors*", GROUP="input", MODE="0660", TAG+="uaccess"
       SUBSYSTEMS=="input", ATTRS{name}=="Sunshine Nintendo (virtual) pad*", GROUP="input", MODE="0660", TAG+="uaccess"
