@@ -1,0 +1,786 @@
+{
+  "retrieved": "2026-09-21",
+  "wine_wiki_revision": "653a32a3ed0b137420afa3c9f79e2b72b2ef604a",
+  "submissions": [
+    {
+      "id": 10109,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10109",
+      "title": "mmdevapi/tests: Test a curated list of wave formats.",
+      "state": "merged",
+      "merged_at": "2026-02-23T22:28:23.028Z",
+      "closed_at": null,
+      "commits": [
+        {
+          "sha": "6b881251f55dcad0a579f1d426da0f2f96146d0f",
+          "subject": "mmdevapi/tests: Test capturing with RATEADJUST in exclusive mode more specifically."
+        },
+        {
+          "sha": "80c980dc9afe3fdb3196b53dcbf224d246d002bf",
+          "subject": "mmdevapi/tests: Tweak test logging a little bit."
+        },
+        {
+          "sha": "d7e358c73136291f8454cfa12846d39b3c4334b5",
+          "subject": "mmdevapi/tests: Test a curated list of wave formats."
+        },
+        {
+          "sha": "9ec336fd9c5cfacfcbc7e55cf2203ede49736ded",
+          "subject": "mmdevapi/tests: Introduce a helper to decide whether a wave format is valid."
+        },
+        {
+          "sha": "5bdb5f2f3fdff5aa8b16a611ce109a1d0003f161",
+          "subject": "mmdevapi/tests: Introduce a helper to format wave formats."
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10109#note_129734"
+        }
+      ]
+    },
+    {
+      "id": 10326,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10326",
+      "title": "mmdevapi: Avoid copying more memory than reserved in validate_fmt (ASan).",
+      "state": "merged",
+      "merged_at": "2026-03-24T22:18:19.799Z",
+      "closed_at": null,
+      "commits": [
+        {
+          "sha": "12154421e345ef77951865695b4baff4a3bc0593",
+          "subject": "mmdevapi: Avoid copying more memory than reserved in validate_fmt (ASan)."
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Bernhard \u00dcbelacker",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10326#note_132179"
+        },
+        {
+          "author": "Bernhard \u00dcbelacker",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10326#note_132222"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10326#note_132518"
+        },
+        {
+          "author": "Bernhard \u00dcbelacker",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10326#note_132653"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10326#note_132980"
+        },
+        {
+          "author": "Bernhard \u00dcbelacker",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10326#note_133086"
+        },
+        {
+          "author": "Bernhard \u00dcbelacker",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10326#note_133085"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10326#note_133334"
+        },
+        {
+          "author": "Bernhard \u00dcbelacker",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10326#note_133344"
+        },
+        {
+          "author": "Bernhard \u00dcbelacker",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10326#note_133365"
+        }
+      ]
+    },
+    {
+      "id": 10381,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10381",
+      "title": "mmdevapi: Don't assume WAVEFORMATEX is a WAVEFORMATEXTENSIBLE.",
+      "state": "closed",
+      "merged_at": null,
+      "closed_at": "2026-03-23T10:06:33.252Z",
+      "commits": [
+        {
+          "sha": "f327e8b75adf24ef920d1bd9b07b499a8a3a307b",
+          "subject": "mmdevapi: Don't assume WAVEFORMATEX is a WAVEFORMATEXTENSIBLE."
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Huw Davies",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10381#note_132995"
+        },
+        {
+          "author": "Yuxuan Shui",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10381#note_133349"
+        }
+      ]
+    },
+    {
+      "id": 10792,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792",
+      "title": "winepulse.drv: Don't advance read pointer past data not yet consumed by PA",
+      "state": "closed",
+      "merged_at": null,
+      "closed_at": "2026-05-06T18:43:05.248Z",
+      "commits": [
+        {
+          "sha": "48a9a20213fe334a23000333bb2a649e7309e711",
+          "subject": "Update file pulse.c"
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138462"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138463"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138464"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138465"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138566"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138620"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138634"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138647"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138651"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138655"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138672"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138673"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138984"
+        },
+        {
+          "author": "Anton Baskanov",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138986"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138990"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138991"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138992"
+        },
+        {
+          "author": "Anton Baskanov",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_138998"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139000"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139004"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139005"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139006"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139007"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139010"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139155"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139159"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139160"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139161"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139162"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139164"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139169"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139170"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139171"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139172"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139173"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139174"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139501"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139504"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139505"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139507"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139509"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139510"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139511"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139512"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139524"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139525"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139657"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10792#note_139711"
+        }
+      ]
+    },
+    {
+      "id": 10912,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10912",
+      "title": "mmdevapi: Use system threads for audio driver internal threads.",
+      "state": "merged",
+      "merged_at": "2026-05-19T22:13:43.047Z",
+      "closed_at": null,
+      "commits": [
+        {
+          "sha": "4c3dd4e1d0e173e6be703ce3f05d123c0c476b1f",
+          "subject": "mmdevapi: Use a system thread for the audio driver timer loop thread."
+        },
+        {
+          "sha": "a70f1eb8ee277dadc1a0a24592e20887469c136f",
+          "subject": "mmdevapi: Use a system thread for the audio driver main loop thread."
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Huw Davies",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10912#note_140076"
+        },
+        {
+          "author": "Elizabeth Figura",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10912#note_140079"
+        },
+        {
+          "author": "Alexandre Julliard",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/10912#note_140454"
+        }
+      ]
+    },
+    {
+      "id": 11206,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/11206",
+      "title": "mmdevapi: Implement SAORS_Reset().",
+      "state": "merged",
+      "merged_at": "2026-07-02T21:25:37.935Z",
+      "closed_at": null,
+      "commits": [
+        {
+          "sha": "50b2b383184b2041b8697ae9276cac12af89856a",
+          "subject": "mmdevapi: Implement SAORS_Reset()."
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/11206#note_143717"
+        }
+      ]
+    },
+    {
+      "id": 8559,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8559",
+      "title": "mmdevapi: Error out if the channel count or sampling rate doesn't match the mix format.",
+      "state": "merged",
+      "merged_at": "2025-07-16T22:31:43.143Z",
+      "closed_at": null,
+      "commits": [
+        {
+          "sha": "00211db0d08d60ee9a0e40206bf7cf9b5b88987b",
+          "subject": "mmdevapi: Error out if the channel count or sampling rate doesn't match the mix format."
+        },
+        {
+          "sha": "aaca376d4ebefacd65e5af5d64eca390a5adc6be",
+          "subject": "mmdevapi/tests: Test supported formats for capturing."
+        },
+        {
+          "sha": "aef8b84efd8b702336e00ef8315d57cd023df9f0",
+          "subject": "mmdevapi/tests: Test rendering with floating point formats."
+        },
+        {
+          "sha": "6468c0698ddf024adbad2214c8371133c1819c8a",
+          "subject": "mmdevapi/tests: Remove workaround for Wine < 1.3.28."
+        },
+        {
+          "sha": "02e80bca8bc450590e70661b2d76b1bd5ea8dd41",
+          "subject": "mmdevapi/tests: Check that incompatible formats are rejected by IsFormatSupported()."
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Nikolay Sivov",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8559#note_109739"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8559#note_109937"
+        },
+        {
+          "author": "Huw Davies",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8559#note_109966"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8559#note_110044"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8559#note_110254"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8559#note_110286"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8559#note_110255"
+        }
+      ]
+    },
+    {
+      "id": 8598,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598",
+      "title": "Draft: mmdevapi: Fix failures after !8559.",
+      "state": "closed",
+      "merged_at": null,
+      "closed_at": "2025-11-13T22:32:37.369Z",
+      "commits": [
+        {
+          "sha": "7d4142c61304cff6332cb108293b1ff091b11f78",
+          "subject": "dsound: Disable format check when initializing mmdevapi."
+        },
+        {
+          "sha": "5ef7622427b449a9bd3fbb8d88f9ceb7bed60673",
+          "subject": "windows.media.speech: Disable format check when initializing mmdevapi."
+        },
+        {
+          "sha": "ee1ccbaf1d56c5935c47d6315e1defc35c3c4a20",
+          "subject": "winmm: Disable format check when initializing mmdevapi."
+        },
+        {
+          "sha": "2c9b0c7510fc2d9eaf1e24a45444a8888f7d86a9",
+          "subject": "libs/faudio: Disable format check when initializing mmdevapi."
+        },
+        {
+          "sha": "4453ed87365f5a30057ea6691a6f6336e9f75dcb",
+          "subject": "mmdevapi: Disable format check when initializing spatial audio."
+        },
+        {
+          "sha": "9477e3c3674f0f3210c14315fbe14f7f7c9e7b7b",
+          "subject": "mmdevapi: Introduce a private interface to disable the format check."
+        },
+        {
+          "sha": "4c27021a812de1d759a1610b2c6c8b43aa60f392",
+          "subject": "mmdevapi/tests: Test 32-bit PCM sample formats."
+        },
+        {
+          "sha": "7ff6e39dc165120be7bb165ae70bbe30c011f85f",
+          "subject": "winepulse.drv: Allow 32-bit PCM audio samples."
+        },
+        {
+          "sha": "ea24fca9bece13af4c711eea7886e5669ebfc280",
+          "subject": "mmdevapi: Allow a sampling rate mismatch when rate adjust is supported."
+        },
+        {
+          "sha": "504636d36170e8848e59c86ea52ef1f4a3461bef",
+          "subject": "mmdevapi/tests: Test audio client initialization with rate adjust flag."
+        },
+        {
+          "sha": "5093378b9620af091ac88e32f3bddf6fa1c91c2b",
+          "subject": "mmdevapi/tests: Add a couple of spatialaudio checks."
+        },
+        {
+          "sha": "9d611cae1d03f80a2675e3fc9cb25cea0c803ffc",
+          "subject": "mmdevapi: Remove a redundant sample data type check."
+        },
+        {
+          "sha": "31e13ba21b54e3eae63b64641a3a8bf32658c97c",
+          "subject": "mmdevapi: Remove the format check when creating a spatial audio client."
+        },
+        {
+          "sha": "e3f6f8c54dd50b42f3d6767979f1f8abc907185d",
+          "subject": "mmdevapi/tests: Do not test QueryInterface() with a NULL output pointer."
+        },
+        {
+          "sha": "ecfa6297b3b4e49b249f79ee80bfc6b85c36ddeb",
+          "subject": "mmdevapi/tests: Mark a wrong error code by IsFormatSupported() as todo."
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_110913"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_110940"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_111036"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_111038"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_111042"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_111045"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_111046"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_111047"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_111039"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_111041"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_111043"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/8598#note_121962"
+        }
+      ]
+    },
+    {
+      "id": 9307,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9307",
+      "title": "Use AUTOCONVERTPCM in a few APIs depending on mmdevapi.",
+      "state": "merged",
+      "merged_at": "2025-11-04T22:20:14.477Z",
+      "closed_at": null,
+      "commits": [
+        {
+          "sha": "78d92b6f3cd3ff5496b4b389762fd43e41f90675",
+          "subject": "dsound: Use AUTOCONVERTPCM when initializing the capture audio client."
+        },
+        {
+          "sha": "21fb3555ed1f26e46d4c82cb2ec8fc29f730a0e9",
+          "subject": "winmm: Use AUTOCONVERTPCM when initializing the audio client."
+        },
+        {
+          "sha": "f2a34030f199bcbf5d081f8d12d80b29ec66835f",
+          "subject": "windows.media.speech: Use AUTOCONVERTPCM when initializing the audio client."
+        },
+        {
+          "sha": "70bb3b4500d6c43d8d52904e700c20febbd42f97",
+          "subject": "mmdevapi: Use AUTOCONVERTPCM when initializing the audio client for spatial audio."
+        },
+        {
+          "sha": "4b350196d15a3c130625fb3764b541f162ec3abc",
+          "subject": "mmdevapi/tests: Print the expected result code when failing a check."
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9307#note_119995"
+        }
+      ]
+    },
+    {
+      "id": 9415,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9415",
+      "title": "mmdevapi: Move format validation in driver-independent code.",
+      "state": "merged",
+      "merged_at": "2025-11-14T21:00:34.332Z",
+      "closed_at": null,
+      "commits": [
+        {
+          "sha": "18ce7964203b486c8236f2c16a370ae27539d2f0",
+          "subject": "mmdevapi: Move generating the suggested format in the driver-independent code."
+        },
+        {
+          "sha": "6ee01903212eafb19c97066710b916a00a67ef37",
+          "subject": "mmdevapi: Move format validation in driver-independent code."
+        },
+        {
+          "sha": "08424dd49dbf12a878296457136062ad3e7f2978",
+          "subject": "mmdevapi/tests: Check that IsFormatSupported() sets the format to NULL when it returns E_POINTER."
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Alexandre Julliard",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9415#note_121718"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9415#note_122040"
+        },
+        {
+          "author": "R\u00e9mi Bernon",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9415#note_122446"
+        },
+        {
+          "author": "Chunhao Hung",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9415#note_122457"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9415#note_122527"
+        }
+      ]
+    },
+    {
+      "id": 9749,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9749",
+      "title": "mmdevapi: Reject wave formats that crash audio drivers.",
+      "state": "merged",
+      "merged_at": "2026-02-08T21:26:43.450Z",
+      "closed_at": null,
+      "commits": [
+        {
+          "sha": "6e1b7c1a0897bfff51c372bac8b408f473411061",
+          "subject": "wineoss.drv: Avoid a division by zero."
+        },
+        {
+          "sha": "eb75954029fcf269aefd3ca5d726706ac3b97c1c",
+          "subject": "winealsa.drv: Avoid a division by zero."
+        },
+        {
+          "sha": "83fe5906f04d61dcc7074d514fd3f27dd06a85d3",
+          "subject": "winepulse.drv: Avoid a division by zero."
+        },
+        {
+          "sha": "56a4347acac16b1445a55719e1fddd9c6f9581b5",
+          "subject": "winecoreaudio.drv: Avoid a division by zero."
+        },
+        {
+          "sha": "af737dab8d9b455af4751e2f9a5cd6785dd82dd6",
+          "subject": "mmdevapi: Reject wave formats with zero block alignment."
+        },
+        {
+          "sha": "f8470906c2540d184a65989c8f0722b9da3d852a",
+          "subject": "mmdevapi: Reject wave formats with zero samples per seconds."
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Nikolay Sivov",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9749#note_125376"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9749#note_125411"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9749#note_125412"
+        },
+        {
+          "author": "Brendan Shanks",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9749#note_125621"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9749#note_125639"
+        },
+        {
+          "author": "Gerald Pfeifer",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9749#note_125655"
+        },
+        {
+          "author": "Alexandre Julliard",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9749#note_125641"
+        },
+        {
+          "author": "Giovanni Mascellani",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9749#note_125643"
+        }
+      ]
+    },
+    {
+      "id": 9840,
+      "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840",
+      "title": "winepulse.drv: A potential solution to audio crackling",
+      "state": "closed",
+      "merged_at": null,
+      "closed_at": "2026-04-30T19:00:12.541Z",
+      "commits": [
+        {
+          "sha": "cd16484b268420ef8afbc60e1e58bc60f0991172",
+          "subject": "winepulse.drv: Increase timer frequency"
+        }
+      ],
+      "reviews": [
+        {
+          "author": "Conor McCarthy",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_126537"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_126568"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_126570"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_126571"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_127754"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_127781"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_127782"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_127784"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_127786"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_127787"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_127788"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_127900"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_127927"
+        },
+        {
+          "author": "Dzmitry Keremsha",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_127995"
+        },
+        {
+          "author": "Paul Gofman",
+          "url": "https://gitlab.winehq.org/wine/wine/-/merge_requests/9840#note_127789"
+        }
+      ]
+    }
+  ]
+}

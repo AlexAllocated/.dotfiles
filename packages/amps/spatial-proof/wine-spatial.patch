@@ -1,0 +1,677 @@
+--- a/dlls/mmdevapi/spatialaudio.c
++++ b/dlls/mmdevapi/spatialaudio.c
+@@ -36,6 +36,10 @@
+ #include "spatialaudioclient.h"
+ 
+ #include "mmdevapi_private.h"
++#include "amps_renderer.h"
++
++#define AMPS_OBJECT_LIMIT 16
++#define AMPS_STATIC_MASK 0x3ffe
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(mmdevapi);
+ 
+@@ -90,6 +94,10 @@
+     SpatialAudioStreamImpl *sa_stream;
+     AudioObjectType type;
+     UINT32 static_idx;
++    BOOL active, touched, release_pending;
++    UINT32 end_frames;
++    float volume;
++    struct amps_voice voice;
+ 
+     float *buf;
+ 
+@@ -107,7 +115,8 @@
+     IAudioClient *client;
+     IAudioRenderClient *render;
+ 
+-    UINT32 period_frames, update_frames;
++    UINT32 period_frames, update_frames, buffer_frames;
++    FILE *capture; /* Explicit diagnostic tap only; never enabled for production. */
+     WAVEFORMATEXTENSIBLE stream_fmtex;
+ 
+     float *buf;
+@@ -185,6 +194,13 @@
+     TRACE("(%p) new ref %lu\n", This, ref);
+     if(!ref){
+         EnterCriticalSection(&This->sa_stream->lock);
++        /* Keep submitted samples alive until EndUpdating even when the caller
++         * releases its final reference immediately after SetEndOfStream. */
++        if (This->sa_stream->update_frames != ~0u) {
++            This->release_pending = TRUE;
++            LeaveCriticalSection(&This->sa_stream->lock);
++            return 0;
++        }
+         list_remove(&This->entry);
+         LeaveCriticalSection(&This->sa_stream->lock);
+ 
+@@ -195,41 +211,69 @@
+     return ref;
+ }
+ 
++static HRESULT object_update_status(SpatialAudioObjectImpl *obj)
++{
++    if (!obj->active) return SPTLAUDCLNT_E_RESOURCES_INVALIDATED;
++    if (obj->sa_stream->update_frames == ~0u) return SPTLAUDCLNT_E_OUT_OF_ORDER;
++    return S_OK;
++}
++
++static UINT32 available_objects(SpatialAudioStreamImpl *stream)
++{
++    SpatialAudioObjectImpl *obj;
++    UINT32 used = 0;
++    LIST_FOR_EACH_ENTRY(obj, &stream->objects, SpatialAudioObjectImpl, entry)
++        if (obj->type == AudioObjectType_Dynamic && obj->active) used++;
++    return stream->params.MaxDynamicObjectCount - used;
++}
++
++/* Windows right/up/back coordinates, in metres. LFE handled separately. */
++static const float static_positions[13][3] = {
++    {-0.5f,0,-0.8660254f}, {0.5f,0,-0.8660254f}, {0,0,-1}, {0,0,0},
++    {-1,0,0}, {1,0,0}, {-0.5f,0,0.8660254f}, {0.5f,0,0.8660254f},
++    {-0.5f,0.7071068f,-0.5f}, {0.5f,0.7071068f,-0.5f},
++    {-0.5f,0.7071068f,0.5f}, {0.5f,0.7071068f,0.5f}, {0,0,1}
++};
++
+ static HRESULT WINAPI SAO_GetBuffer(ISpatialAudioObject *iface,
+         BYTE **buffer, UINT32 *bytes)
+ {
+     SpatialAudioObjectImpl *This = impl_from_ISpatialAudioObject(iface);
+-
+-    TRACE("(%p)->(%p, %p)\n", This, buffer, bytes);
+-
++    HRESULT hr;
++    if (!buffer || !bytes) return E_POINTER;
+     EnterCriticalSection(&This->sa_stream->lock);
+-
+-    if(This->sa_stream->update_frames == ~0){
+-        LeaveCriticalSection(&This->sa_stream->lock);
+-        return SPTLAUDCLNT_E_OUT_OF_ORDER;
+-    }
+-
+-    *buffer = (BYTE *)This->buf;
+-    *bytes = This->sa_stream->update_frames *
+-        This->sa_stream->sa_client->object_fmtex.Format.nBlockAlign;
+-
++    hr = object_update_status(This);
++    if (SUCCEEDED(hr)) {
++        This->touched = TRUE;
++        *buffer = (BYTE *)This->buf;
++        *bytes = This->sa_stream->update_frames * sizeof(float);
++    }
+     LeaveCriticalSection(&This->sa_stream->lock);
+-
+-    return S_OK;
++    return hr;
+ }
+ 
+ static HRESULT WINAPI SAO_SetEndOfStream(ISpatialAudioObject *iface, UINT32 frames)
+ {
+     SpatialAudioObjectImpl *This = impl_from_ISpatialAudioObject(iface);
+-    FIXME("(%p)->(%u)\n", This, frames);
+-    return E_NOTIMPL;
++    HRESULT hr;
++    EnterCriticalSection(&This->sa_stream->lock);
++    hr = object_update_status(This);
++    if (SUCCEEDED(hr)) {
++        if (frames > This->sa_stream->update_frames) hr = E_INVALIDARG;
++        else This->end_frames = frames;
++    }
++    LeaveCriticalSection(&This->sa_stream->lock);
++    return hr;
+ }
+ 
+ static HRESULT WINAPI SAO_IsActive(ISpatialAudioObject *iface, BOOL *active)
+ {
+     SpatialAudioObjectImpl *This = impl_from_ISpatialAudioObject(iface);
+-    FIXME("(%p)->(%p)\n", This, active);
+-    return E_NOTIMPL;
++    if (!active) return E_POINTER;
++    EnterCriticalSection(&This->sa_stream->lock);
++    *active = This->active && This->end_frames == ~0u;
++    LeaveCriticalSection(&This->sa_stream->lock);
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI SAO_GetAudioObjectType(ISpatialAudioObject *iface,
+@@ -248,15 +292,34 @@
+         float y, float z)
+ {
+     SpatialAudioObjectImpl *This = impl_from_ISpatialAudioObject(iface);
+-    FIXME("(%p)->(%f, %f, %f)\n", This, x, y, z);
+-    return E_NOTIMPL;
++    HRESULT hr;
++    EnterCriticalSection(&This->sa_stream->lock);
++    hr = object_update_status(This);
++    if (SUCCEEDED(hr)) {
++        if (This->type != AudioObjectType_Dynamic) hr = SPTLAUDCLNT_E_PROPERTY_NOT_SUPPORTED;
++        else if (!isfinite(x) || !isfinite(y) || !isfinite(z) ||
++                 fabsf(x) > 1e10f || fabsf(y) > 1e10f || fabsf(z) > 1e10f) hr = E_INVALIDARG;
++        else {
++            amps_position(&This->voice, x, y, z);
++            TRACE("AMPS position object=%p x=%f y=%f z=%f\n", This, x, y, z);
++        }
++    }
++    LeaveCriticalSection(&This->sa_stream->lock);
++    return hr;
+ }
+ 
+ static HRESULT WINAPI SAO_SetVolume(ISpatialAudioObject *iface, float vol)
+ {
+     SpatialAudioObjectImpl *This = impl_from_ISpatialAudioObject(iface);
+-    FIXME("(%p)->(%f)\n", This, vol);
+-    return E_NOTIMPL;
++    HRESULT hr;
++    EnterCriticalSection(&This->sa_stream->lock);
++    hr = object_update_status(This);
++    if (SUCCEEDED(hr)) {
++        if (!isfinite(vol) || vol < 0 || vol > 1) hr = E_INVALIDARG;
++        else This->volume = vol;
++    }
++    LeaveCriticalSection(&This->sa_stream->lock);
++    return hr;
+ }
+ 
+ static ISpatialAudioObjectVtbl ISpatialAudioObject_vtbl = {
+@@ -321,6 +384,7 @@
+         CloseHandle(This->params.EventHandle);
+         DeleteCriticalSection(&This->lock);
+         ISpatialAudioClient_Release(&This->sa_client->ISpatialAudioClient_iface);
++        if (This->capture) fclose(This->capture);
+         free(This);
+     }
+     return ref;
+@@ -330,9 +394,10 @@
+         ISpatialAudioObjectRenderStream *iface, UINT32 *count)
+ {
+     SpatialAudioStreamImpl *This = impl_from_ISpatialAudioObjectRenderStream(iface);
+-    FIXME("(%p)->(%p)\n", This, count);
+-
+-    *count = 0;
++    if (!count) return E_POINTER;
++    EnterCriticalSection(&This->lock);
++    *count = available_objects(This);
++    LeaveCriticalSection(&This->lock);
+     return S_OK;
+ }
+ 
+@@ -379,110 +444,92 @@
+ static HRESULT WINAPI SAORS_Reset(ISpatialAudioObjectRenderStream *iface)
+ {
+     SpatialAudioStreamImpl *This = impl_from_ISpatialAudioObjectRenderStream(iface);
+-    HRESULT hr;
+-
+-    TRACE("(%p)->()\n", This);
+-
+-    hr = IAudioClient_Reset(This->client);
+-    if (hr == AUDCLNT_E_NOT_STOPPED)
+-        return SPTLAUDCLNT_E_STREAM_NOT_STOPPED;
+-    return hr;
++    SpatialAudioObjectImpl *obj;
++    HRESULT hr;
++    EnterCriticalSection(&This->lock);
++    if (This->update_frames != ~0u) hr = SPTLAUDCLNT_E_OUT_OF_ORDER;
++    else hr = IAudioClient_Reset(This->client);
++    if (SUCCEEDED(hr)) {
++        LIST_FOR_EACH_ENTRY(obj, &This->objects, SpatialAudioObjectImpl, entry) {
++            obj->active = FALSE;
++            memset(&obj->voice, 0, sizeof(obj->voice));
++        }
++    }
++    LeaveCriticalSection(&This->lock);
++    return hr == AUDCLNT_E_NOT_STOPPED ? SPTLAUDCLNT_E_STREAM_NOT_STOPPED : hr;
+ }
+ 
+ static HRESULT WINAPI SAORS_BeginUpdatingAudioObjects(ISpatialAudioObjectRenderStream *iface,
+         UINT32 *dyn_count, UINT32 *frames)
+ {
+-    static BOOL fixme_once = FALSE;
+     SpatialAudioStreamImpl *This = impl_from_ISpatialAudioObjectRenderStream(iface);
+-    SpatialAudioObjectImpl *object;
+-    HRESULT hr;
+-
+-    TRACE("(%p)->(%p, %p)\n", This, dyn_count, frames);
+-
++    SpatialAudioObjectImpl *obj;
++    UINT32 padding;
++    HRESULT hr;
++    if (!dyn_count || !frames) return E_POINTER;
+     EnterCriticalSection(&This->lock);
+-
+-    if(This->update_frames != ~0){
++    if (This->update_frames != ~0u) {
+         LeaveCriticalSection(&This->lock);
+         return SPTLAUDCLNT_E_OUT_OF_ORDER;
+     }
+-
+-    This->update_frames = This->period_frames;
+-
+-    if(This->update_frames > 0){
++    hr = IAudioClient_GetCurrentPadding(This->client, &padding);
++    if (FAILED(hr)) goto done;
++    This->update_frames = min(This->period_frames, This->buffer_frames - min(padding, This->buffer_frames));
++    if (This->update_frames) {
+         hr = IAudioRenderClient_GetBuffer(This->render, This->update_frames, (BYTE **)&This->buf);
+-        if(FAILED(hr)){
+-            WARN("GetBuffer failed: %08lx\n", hr);
+-            This->update_frames = ~0;
+-            LeaveCriticalSection(&This->lock);
+-            return hr;
+-        }
+-
+-        LIST_FOR_EACH_ENTRY(object, &This->objects, SpatialAudioObjectImpl, entry){
+-            memset(object->buf, 0, This->update_frames * This->sa_client->object_fmtex.Format.nBlockAlign);
+-        }
+-    }else if (!fixme_once){
+-        fixme_once = TRUE;
+-        FIXME("Zero frame update.\n");
+-    }
+-
+-    *dyn_count = 0;
++        if (FAILED(hr)) { This->update_frames = ~0u; goto done; }
++        memset(This->buf, 0, This->update_frames * This->stream_fmtex.Format.nBlockAlign);
++    }
++    LIST_FOR_EACH_ENTRY(obj, &This->objects, SpatialAudioObjectImpl, entry) {
++        obj->touched = FALSE;
++        memset(obj->buf, 0, This->period_frames * sizeof(float));
++    }
++    *dyn_count = available_objects(This);
+     *frames = This->update_frames;
+-
++    TRACE("AMPS begin frames=%u available=%u\n", *frames, *dyn_count);
++    hr = S_OK;
++ done:
+     LeaveCriticalSection(&This->lock);
+-
+-    return S_OK;
+-}
+-
+-static void mix_static_object(SpatialAudioStreamImpl *stream, SpatialAudioObjectImpl *object)
+-{
+-    float *in = object->buf, *out;
+-    UINT32 i;
+-    if(object->static_idx == ~0 ||
+-            stream->static_object_map[object->static_idx] == ~0){
+-        WARN("Got unmapped static object?! Not mixing. Type: 0x%x\n", object->type);
+-        return;
+-    }
+-    out = stream->buf + stream->static_object_map[object->static_idx];
+-    for(i = 0; i < stream->update_frames; ++i){
+-        *out += *in;
+-        ++in;
+-        out += stream->stream_fmtex.Format.nChannels;
+-    }
++    return hr;
+ }
+ 
+ static HRESULT WINAPI SAORS_EndUpdatingAudioObjects(ISpatialAudioObjectRenderStream *iface)
+ {
+     SpatialAudioStreamImpl *This = impl_from_ISpatialAudioObjectRenderStream(iface);
+-    SpatialAudioObjectImpl *object;
+-    HRESULT hr;
+-
+-    TRACE("(%p)->()\n", This);
+-
++    SpatialAudioObjectImpl *obj, *next;
++    HRESULT hr = S_OK;
+     EnterCriticalSection(&This->lock);
+-
+-    if(This->update_frames == ~0){
++    if (This->update_frames == ~0u) {
+         LeaveCriticalSection(&This->lock);
+         return SPTLAUDCLNT_E_OUT_OF_ORDER;
+     }
+-
+-    if(This->update_frames > 0){
+-        LIST_FOR_EACH_ENTRY(object, &This->objects, SpatialAudioObjectImpl, entry){
+-            if(object->type != AudioObjectType_Dynamic)
+-                mix_static_object(This, object);
+-            else
+-                WARN("Don't know how to mix dynamic object yet. %p\n", object);
+-        }
+-
++    if (This->update_frames) {
++        LIST_FOR_EACH_ENTRY(obj, &This->objects, SpatialAudioObjectImpl, entry) {
++            UINT32 valid, i;
++            if (!obj->active) continue;
++            valid = obj->touched ? min(obj->end_frames, This->update_frames) : 0;
++            if (obj->type == AudioObjectType_LowFrequency) {
++                /* LFE is already band-limited by the game; feed both ears. */
++                for (i = 0; i < valid; i++) {
++                    float sample = isfinite(obj->buf[i]) ? obj->buf[i]*obj->volume*0.5f : 0;
++                    This->buf[2*i] += sample;
++                    This->buf[2*i+1] += sample;
++                }
++            } else amps_render(&obj->voice, obj->buf, This->buf, This->update_frames, valid, obj->volume);
++            if (!obj->touched || obj->end_frames != ~0u) obj->active = FALSE;
++        }
++        if (This->capture) fwrite(This->buf, sizeof(float)*2, This->update_frames, This->capture);
+         hr = IAudioRenderClient_ReleaseBuffer(This->render, This->update_frames, 0);
+-        if(FAILED(hr))
+-            WARN("ReleaseBuffer failed: %08lx\n", hr);
+-    }
+-
+-    This->update_frames = ~0;
+-
++    }
++    This->update_frames = ~0u;
++    LIST_FOR_EACH_ENTRY_SAFE(obj, next, &This->objects, SpatialAudioObjectImpl, entry) {
++        if (obj->release_pending) {
++            obj->ref = 1;
++            SAO_Release(&obj->ISpatialAudioObject_iface);
++        }
++    }
+     LeaveCriticalSection(&This->lock);
+-
+-    return S_OK;
++    return hr;
+ }
+ 
+ static HRESULT WINAPI SAORS_ActivateSpatialAudioObject(ISpatialAudioObjectRenderStream *iface,
+@@ -490,45 +537,41 @@
+ {
+     SpatialAudioStreamImpl *This = impl_from_ISpatialAudioObjectRenderStream(iface);
+     SpatialAudioObjectImpl *obj;
+-
+-    TRACE("(%p)->(0x%x, %p)\n", This, type, object);
+-
+-    if(type == AudioObjectType_Dynamic)
+-        return SPTLAUDCLNT_E_NO_MORE_OBJECTS;
+-
+-    if(type & ~This->params.StaticObjectTypeMask)
+-        return SPTLAUDCLNT_E_STATIC_OBJECT_NOT_AVAILABLE;
+-
+-    LIST_FOR_EACH_ENTRY(obj, &This->objects, SpatialAudioObjectImpl, entry){
+-        if(obj->static_idx == AudioObjectType_to_index(type))
+-            return SPTLAUDCLNT_E_OBJECT_ALREADY_ACTIVE;
+-    }
+-
++    HRESULT hr = S_OK;
++    if (!object) return E_POINTER;
++    *object = NULL;
++    EnterCriticalSection(&This->lock);
++    if (!type || (type & (type-1))) { hr = E_INVALIDARG; goto done; }
++    if (type == AudioObjectType_Dynamic) {
++        if (!available_objects(This)) { hr = SPTLAUDCLNT_E_NO_MORE_OBJECTS; goto done; }
++    } else {
++        if (type & ~This->params.StaticObjectTypeMask) { hr = SPTLAUDCLNT_E_STATIC_OBJECT_NOT_AVAILABLE; goto done; }
++        LIST_FOR_EACH_ENTRY(obj, &This->objects, SpatialAudioObjectImpl, entry)
++            if (obj->active && obj->type == type) { hr = SPTLAUDCLNT_E_OBJECT_ALREADY_ACTIVE; goto done; }
++    }
+     obj = calloc(1, sizeof(*obj));
++    if (!obj) { hr = E_OUTOFMEMORY; goto done; }
++    obj->buf = calloc(This->period_frames, sizeof(float));
++    if (!obj->buf) { free(obj); hr = E_OUTOFMEMORY; goto done; }
+     obj->ISpatialAudioObject_iface.lpVtbl = &ISpatialAudioObject_vtbl;
+     obj->ref = 1;
+     obj->type = type;
+-    if(type == AudioObjectType_None){
+-        FIXME("AudioObjectType_None not implemented yet!\n");
+-        obj->static_idx = ~0;
+-    }else{
+-        obj->static_idx = AudioObjectType_to_index(type);
+-    }
+-
++    obj->static_idx = type == AudioObjectType_Dynamic ? ~0u : AudioObjectType_to_index(type);
++    obj->active = TRUE;
++    obj->end_frames = ~0u;
++    obj->volume = 1;
++    if (obj->static_idx < 13) {
++        const float *p = static_positions[obj->static_idx];
++        amps_position(&obj->voice, p[0], p[1], p[2]);
++    }
+     obj->sa_stream = This;
+-    SAORS_AddRef(&This->ISpatialAudioObjectRenderStream_iface);
+-
+-    obj->buf = calloc(This->period_frames, This->sa_client->object_fmtex.Format.nBlockAlign);
+-
+-    EnterCriticalSection(&This->lock);
+-
++    SAORS_AddRef(iface);
+     list_add_tail(&This->objects, &obj->entry);
+-
++    *object = &obj->ISpatialAudioObject_iface;
++    TRACE("AMPS activate object=%p type=%x\n", obj, type);
++ done:
+     LeaveCriticalSection(&This->lock);
+-
+-    *object = &obj->ISpatialAudioObject_iface;
+-
+-    return S_OK;
++    return hr;
+ }
+ 
+ static ISpatialAudioObjectRenderStreamVtbl ISpatialAudioObjectRenderStream_vtbl = {
+@@ -591,27 +634,28 @@
+ static HRESULT WINAPI SAC_GetStaticObjectPosition(ISpatialAudioClient *iface,
+         AudioObjectType type, float *x, float *y, float *z)
+ {
+-    SpatialAudioImpl *This = impl_from_ISpatialAudioClient(iface);
+-    FIXME("(%p)->(0x%x, %p, %p, %p)\n", This, type, x, y, z);
+-    return E_NOTIMPL;
++    UINT32 index;
++    if (!x || !y || !z) return E_POINTER;
++    if (type < 2 || (type & (type-1)) || (type & ~AMPS_STATIC_MASK)) return E_INVALIDARG;
++    index = AudioObjectType_to_index(type);
++    *x = static_positions[index][0]; *y = static_positions[index][1]; *z = static_positions[index][2];
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI SAC_GetNativeStaticObjectTypeMask(ISpatialAudioClient *iface,
+         AudioObjectType *mask)
+ {
+-    SpatialAudioImpl *This = impl_from_ISpatialAudioClient(iface);
+-    FIXME("(%p)->(%p)\n", This, mask);
+-    return E_NOTIMPL;
++    if (!mask) return E_POINTER;
++    *mask = AMPS_STATIC_MASK;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI SAC_GetMaxDynamicObjectCount(ISpatialAudioClient *iface,
+         UINT32 *value)
+ {
+-    SpatialAudioImpl *This = impl_from_ISpatialAudioClient(iface);
+-    FIXME("(%p)->(%p)\n", This, value);
+-
+-    *value = 0;
+-
++    if (!value) return E_POINTER;
++    *value = AMPS_OBJECT_LIMIT;
++    TRACE("AMPS capacity=%u\n", *value);
+     return S_OK;
+ }
+ 
+@@ -632,12 +676,17 @@
+         const WAVEFORMATEX *format, UINT32 *count)
+ {
+     SpatialAudioImpl *This = impl_from_ISpatialAudioClient(iface);
+-
+-    /* FIXME: should get device period from the device */
+-    static const REFERENCE_TIME period = 100000;
+-
+-    TRACE("(%p)->(%p, %p)\n", This, format, count);
+-
++    IAudioClient *client;
++    REFERENCE_TIME period;
++    HRESULT hr;
++    if (!format || !count) return E_POINTER;
++    if (!formats_equal(format, &This->object_fmtex.Format)) return E_INVALIDARG;
++    hr = IMMDevice_Activate(This->mmdev, &IID_IAudioClient,
++            CLSCTX_INPROC_SERVER, NULL, (void **)&client);
++    if (FAILED(hr)) return hr;
++    hr = IAudioClient_GetDevicePeriod(client, &period, NULL);
++    IAudioClient_Release(client);
++    if (FAILED(hr)) return hr;
+     *count = MulDiv(period, format->nSamplesPerSec, 10000000);
+ 
+     return S_OK;
+@@ -665,45 +714,14 @@
+ static HRESULT WINAPI SAC_IsSpatialAudioStreamAvailable(ISpatialAudioClient *iface,
+         REFIID stream_uuid, const PROPVARIANT *info)
+ {
+-    SpatialAudioImpl *This = impl_from_ISpatialAudioClient(iface);
+-    FIXME("(%p)->(%s, %p)\n", This, debugstr_guid(stream_uuid), info);
+-    return E_NOTIMPL;
++    return IsEqualIID(stream_uuid, &IID_ISpatialAudioObjectRenderStream) ? S_OK : E_NOINTERFACE;
+ }
+ 
+ static WAVEFORMATEX *clone_fmtex(const WAVEFORMATEX *src)
+ {
+     WAVEFORMATEX *r = malloc(sizeof(WAVEFORMATEX) + src->cbSize);
+-    memcpy(r, src, sizeof(WAVEFORMATEX) + src->cbSize);
++    if (r) memcpy(r, src, sizeof(WAVEFORMATEX) + src->cbSize);
+     return r;
+-}
+-
+-static void static_mask_to_channels(AudioObjectType static_mask, WORD *count, DWORD *mask, UINT32 *map)
+-{
+-    UINT32 out_chan = 0, map_idx = 0;
+-    *count = 0;
+-    *mask = 0;
+-#define CONVERT_MASK(f, t) \
+-    if(static_mask & f){ \
+-        *count += 1; \
+-        *mask |= t; \
+-        map[map_idx++] = out_chan++; \
+-        TRACE("mapping 0x%x to %u\n", f, out_chan - 1); \
+-    }else{ \
+-        map[map_idx++] = ~0; \
+-    }
+-    CONVERT_MASK(AudioObjectType_FrontLeft, SPEAKER_FRONT_LEFT);
+-    CONVERT_MASK(AudioObjectType_FrontRight, SPEAKER_FRONT_RIGHT);
+-    CONVERT_MASK(AudioObjectType_FrontCenter, SPEAKER_FRONT_CENTER);
+-    CONVERT_MASK(AudioObjectType_LowFrequency, SPEAKER_LOW_FREQUENCY);
+-    CONVERT_MASK(AudioObjectType_SideLeft, SPEAKER_SIDE_LEFT);
+-    CONVERT_MASK(AudioObjectType_SideRight, SPEAKER_SIDE_RIGHT);
+-    CONVERT_MASK(AudioObjectType_BackLeft, SPEAKER_BACK_LEFT);
+-    CONVERT_MASK(AudioObjectType_BackRight, SPEAKER_BACK_RIGHT);
+-    CONVERT_MASK(AudioObjectType_TopFrontLeft, SPEAKER_TOP_FRONT_LEFT);
+-    CONVERT_MASK(AudioObjectType_TopFrontRight, SPEAKER_TOP_FRONT_RIGHT);
+-    CONVERT_MASK(AudioObjectType_TopBackLeft, SPEAKER_TOP_BACK_LEFT);
+-    CONVERT_MASK(AudioObjectType_TopBackRight, SPEAKER_TOP_BACK_RIGHT);
+-    CONVERT_MASK(AudioObjectType_BackCenter, SPEAKER_BACK_CENTER);
+ }
+ 
+ static HRESULT activate_stream(SpatialAudioStreamImpl *stream)
+@@ -734,9 +752,8 @@
+     }
+ 
+     stream->stream_fmtex.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+-    static_mask_to_channels(stream->params.StaticObjectTypeMask,
+-            &stream->stream_fmtex.Format.nChannels, &stream->stream_fmtex.dwChannelMask,
+-            stream->static_object_map);
++    stream->stream_fmtex.Format.nChannels = 2;
++    stream->stream_fmtex.dwChannelMask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
+     stream->stream_fmtex.Format.nSamplesPerSec = stream->params.ObjectFormat->nSamplesPerSec;
+     stream->stream_fmtex.Format.wBitsPerSample = stream->params.ObjectFormat->wBitsPerSample;
+     stream->stream_fmtex.Format.nBlockAlign = (stream->stream_fmtex.Format.nChannels * stream->stream_fmtex.Format.wBitsPerSample) / 8;
+@@ -769,6 +786,18 @@
+     }
+ 
+     stream->period_frames = MulDiv(period, stream->stream_fmtex.Format.nSamplesPerSec, 10000000);
++    hr = IAudioClient_GetBufferSize(stream->client, &stream->buffer_frames);
++    if (FAILED(hr)) {
++        IAudioRenderClient_Release(stream->render);
++        IAudioClient_Release(stream->client);
++        return hr;
++    }
++    {
++        char path[MAX_PATH];
++        DWORD length = GetEnvironmentVariableA("AMPS_PROOF_CAPTURE", path, sizeof(path));
++        if (length && length < sizeof(path))
++            stream->capture = fopen(path, "wb");
++    }
+ 
+     return S_OK;
+ }
+@@ -782,6 +811,9 @@
+ 
+     TRACE("(%p)->(%s, %p)\n", This, debugstr_guid(riid), stream);
+ 
++    if (!stream) return E_POINTER;
++    *stream = NULL;
++    if (!prop || !prop->blob.pBlobData) return E_INVALIDARG;
+     if(IsEqualIID(riid, &IID_ISpatialAudioObjectRenderStream)){
+         SpatialAudioStreamImpl *obj;
+ 
+@@ -795,7 +827,9 @@
+ 
+         params = (SpatialAudioObjectRenderStreamActivationParams*) prop->blob.pBlobData;
+ 
+-        if(params->StaticObjectTypeMask & AudioObjectType_Dynamic){
++        if (params->MinDynamicObjectCount > params->MaxDynamicObjectCount ||
++            params->MaxDynamicObjectCount > AMPS_OBJECT_LIMIT) return SPTLAUDCLNT_E_NO_MORE_OBJECTS;
++        if(params->StaticObjectTypeMask & ~AMPS_STATIC_MASK){
+             *stream = NULL;
+             return E_INVALIDARG;
+         }
+@@ -812,6 +846,7 @@
+         }
+ 
+         obj = calloc(1, sizeof(SpatialAudioStreamImpl));
++        if (!obj) return E_OUTOFMEMORY;
+ 
+         obj->ISpatialAudioObjectRenderStream_iface.lpVtbl = &ISpatialAudioObjectRenderStream_vtbl;
+         obj->ref = 1;
+@@ -826,10 +861,16 @@
+         SAC_AddRef(&This->ISpatialAudioClient_iface);
+ 
+         obj->params.ObjectFormat = clone_fmtex(obj->params.ObjectFormat);
+-
+-        DuplicateHandle(GetCurrentProcess(), obj->params.EventHandle,
++        obj->params.EventHandle = NULL;
++        if (!obj->params.ObjectFormat || !DuplicateHandle(GetCurrentProcess(), params->EventHandle,
+                 GetCurrentProcess(), &obj->params.EventHandle, 0, FALSE,
+-                DUPLICATE_SAME_ACCESS);
++                DUPLICATE_SAME_ACCESS)) {
++            free((void *)obj->params.ObjectFormat);
++            DeleteCriticalSection(&obj->lock);
++            SAC_Release(iface);
++            free(obj);
++            return E_OUTOFMEMORY;
++        }
+ 
+         if(obj->params.NotifyObject)
+             ISpatialAudioObjectRenderStreamNotify_AddRef(obj->params.NotifyObject);
+@@ -942,6 +983,7 @@
+     HRESULT hr;
+ 
+     obj = calloc(1, sizeof(*obj));
++    if (!obj) return E_OUTOFMEMORY;
+ 
+     obj->ref = 1;
+     obj->ISpatialAudioClient_iface.lpVtbl = &ISpatialAudioClient_vtbl;
+@@ -968,26 +1010,12 @@
+     IAudioClient_Release(aclient);
+ 
+     if(hr == S_FALSE){
+-        if(sizeof(WAVEFORMATEX) + closest->cbSize > sizeof(obj->object_fmtex)){
+-            ERR("Returned format too large: %s\n", debugstr_fmtex(closest));
+-            CoTaskMemFree(closest);
+-            free(obj);
+-            return AUDCLNT_E_UNSUPPORTED_FORMAT;
+-        }else if(!((closest->wFormatTag == WAVE_FORMAT_IEEE_FLOAT ||
+-                    (closest->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
+-                     IsEqualGUID(&((WAVEFORMATEXTENSIBLE *)closest)->SubFormat,
+-                         &KSDATAFORMAT_SUBTYPE_IEEE_FLOAT))) &&
+-                    closest->wBitsPerSample == 32)){
+-            ERR("Returned format not 32-bit float: %s\n", debugstr_fmtex(closest));
+-            CoTaskMemFree(closest);
+-            free(obj);
+-            return AUDCLNT_E_UNSUPPORTED_FORMAT;
+-        }
+-        WARN("The audio stack doesn't support 48kHz 32bit float. Using the closest match. Audio may be glitchy. %s\n", debugstr_fmtex(closest));
+-        memcpy(&obj->object_fmtex,
+-               closest,
+-               sizeof(WAVEFORMATEX) + closest->cbSize);
++        /* The generated FIR bank is strictly 48 kHz mono. Never advertise a
++         * closest-match format that this proof cannot actually render. */
+         CoTaskMemFree(closest);
++        free(obj);
++        return AUDCLNT_E_UNSUPPORTED_FORMAT;
++
+     } else if(hr != S_OK){
+         WARN("Checking supported formats failed: %08lx\n", hr);
+         free(obj);

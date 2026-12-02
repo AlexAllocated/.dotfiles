@@ -2,10 +2,11 @@ export const key = (source, destination) => `${source}:${destination}`;
 export const visibleDestination = destination =>
 	destination === "monitor" ? "main_output" : destination;
 export const edgeRoute = edge => ({
-	source: edge.source,
+	source: edge.routeSource ?? edge.source,
 	destination: edge.routeDestination ?? edge.target
 });
 export function connectionRoute(connection, replacing) {
+	connection = { ...connection, source: connection.source.startsWith("listen_") ? connection.source.slice(7) : connection.source };
 	if (replacing && connection.target === replacing.target)
 		return { source: connection.source, destination: edgeRoute(replacing).destination };
 	return {
@@ -47,14 +48,17 @@ export function validateConnection(topology, patches, connection, replacing) {
 		!target?.inputs.some(p => p.id === connection.targetHandle && p.editable)
 	)
 		return "This port is part of a fixed pipeline, not an editable audio connection.";
+	if (source.routeSource && target.id !== "main_output")
+		return "Listening effects feed Main Output only. Connect the raw bus for capture.";
+	const sourceId = source.routeSource ?? source.id;
 	const remaining = patches
 		.filter(p => !replacing || key(p.source, p.destination) !== replacing)
 		.map(p => ({ ...p, destination: visibleDestination(p.destination) }));
 	if (connection.source === connection.target) return "A bus cannot feed itself.";
-	if (remaining.some(p => p.source === source.id && p.destination === target.id))
+	if (remaining.some(p => p.source === sourceId && p.destination === target.id))
 		return "That connection already exists.";
-	if (reaches(remaining, target.id, source.id)) return "That connection creates a feedback loop.";
-	const next = [...remaining, { source: source.id, destination: target.id }];
+	if (reaches(remaining, target.id, sourceId)) return "That connection creates a feedback loop.";
+	const next = [...remaining, { source: sourceId, destination: target.id }];
 	for (const [from, to] of [
 		["comms", "comms_send"],
 		["chatgpt", "chatgpt_in"]

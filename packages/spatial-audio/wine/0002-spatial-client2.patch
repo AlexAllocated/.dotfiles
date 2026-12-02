@@ -1,0 +1,356 @@
+--- a/include/spatialaudioclient.idl
++++ b/include/spatialaudioclient.idl
+@@ -219,3 +219,43 @@
+         [in] AudioObjectType type,
+         [out] ISpatialAudioObject **object);
+ }
++
++
++typedef [v1_enum] enum SPATIAL_AUDIO_STREAM_OPTIONS
++{
++    SPATIAL_AUDIO_STREAM_OPTIONS_NONE = 0,
++    SPATIAL_AUDIO_STREAM_OPTIONS_OFFLOAD = 1,
++} SPATIAL_AUDIO_STREAM_OPTIONS;
++
++cpp_quote("#pragma pack(push, 1)")
++typedef struct SpatialAudioObjectRenderStreamActivationParams2
++{
++    const WAVEFORMATEX *ObjectFormat;
++    AudioObjectType StaticObjectTypeMask;
++    UINT32 MinDynamicObjectCount;
++    UINT32 MaxDynamicObjectCount;
++    AUDIO_STREAM_CATEGORY Category;
++    HANDLE EventHandle;
++    ISpatialAudioObjectRenderStreamNotify *NotifyObject;
++    SPATIAL_AUDIO_STREAM_OPTIONS Options;
++} SpatialAudioObjectRenderStreamActivationParams2;
++cpp_quote("#pragma pack(pop)")
++
++[
++    object,
++    uuid(caabe452-a66a-4bee-a93e-e320463f6a53),
++    pointer_default(unique),
++    local
++]
++interface ISpatialAudioClient2 : ISpatialAudioClient
++{
++    HRESULT IsOffloadCapable(
++        [in] AUDIO_STREAM_CATEGORY category,
++        [out] BOOL *capable);
++
++    HRESULT GetMaxFrameCountForCategory(
++        [in] AUDIO_STREAM_CATEGORY category,
++        [in] BOOL offload,
++        [in] const WAVEFORMATEX *format,
++        [out] UINT32 *count);
++}
+--- a/dlls/mmdevapi/spatialaudio.c
++++ b/dlls/mmdevapi/spatialaudio.c
+@@ -132,7 +132,7 @@
+ };
+ 
+ struct SpatialAudioImpl {
+-    ISpatialAudioClient ISpatialAudioClient_iface;
++    ISpatialAudioClient2 ISpatialAudioClient2_iface;
+     IAudioFormatEnumerator IAudioFormatEnumerator_iface;
+     IMMDevice *mmdev;
+     LONG ref;
+@@ -149,9 +149,9 @@
+     return CONTAINING_RECORD(iface, SpatialAudioStreamImpl, ISpatialAudioObjectRenderStream_iface);
+ }
+ 
+-static inline SpatialAudioImpl *impl_from_ISpatialAudioClient(ISpatialAudioClient *iface)
+-{
+-    return CONTAINING_RECORD(iface, SpatialAudioImpl, ISpatialAudioClient_iface);
++static inline SpatialAudioImpl *impl_from_ISpatialAudioClient2(ISpatialAudioClient2 *iface)
++{
++    return CONTAINING_RECORD(iface, SpatialAudioImpl, ISpatialAudioClient2_iface);
+ }
+ 
+ static inline SpatialAudioImpl *impl_from_IAudioFormatEnumerator(IAudioFormatEnumerator *iface)
+@@ -391,7 +391,7 @@
+         free((void*)This->params.ObjectFormat);
+         CloseHandle(This->params.EventHandle);
+         DeleteCriticalSection(&This->lock);
+-        ISpatialAudioClient_Release(&This->sa_client->ISpatialAudioClient_iface);
++        ISpatialAudioClient2_Release(&This->sa_client->ISpatialAudioClient2_iface);
+         sp_destroy(This->renderer);
+         free(This);
+     }
+@@ -598,9 +598,9 @@
+     SAORS_ActivateSpatialAudioObject,
+ };
+ 
+-static HRESULT WINAPI SAC_QueryInterface(ISpatialAudioClient *iface, REFIID riid, void **ppv)
+-{
+-    SpatialAudioImpl *This = impl_from_ISpatialAudioClient(iface);
++static HRESULT WINAPI SAC_QueryInterface(ISpatialAudioClient2 *iface, REFIID riid, void **ppv)
++{
++    SpatialAudioImpl *This = impl_from_ISpatialAudioClient2(iface);
+ 
+     TRACE("(%p)->(%s,%p)\n", This, debugstr_guid(riid), ppv);
+ 
+@@ -610,8 +610,9 @@
+     *ppv = NULL;
+ 
+     if (IsEqualIID(riid, &IID_IUnknown) ||
+-            IsEqualIID(riid, &IID_ISpatialAudioClient)) {
+-        *ppv = &This->ISpatialAudioClient_iface;
++            IsEqualIID(riid, &IID_ISpatialAudioClient) ||
++            IsEqualIID(riid, &IID_ISpatialAudioClient2)) {
++        *ppv = &This->ISpatialAudioClient2_iface;
+     }
+     else
+         return E_NOINTERFACE;
+@@ -621,17 +622,17 @@
+     return S_OK;
+ }
+ 
+-static ULONG WINAPI SAC_AddRef(ISpatialAudioClient *iface)
+-{
+-    SpatialAudioImpl *This = impl_from_ISpatialAudioClient(iface);
++static ULONG WINAPI SAC_AddRef(ISpatialAudioClient2 *iface)
++{
++    SpatialAudioImpl *This = impl_from_ISpatialAudioClient2(iface);
+     ULONG ref = InterlockedIncrement(&This->ref);
+     TRACE("(%p) new ref %lu\n", This, ref);
+     return ref;
+ }
+ 
+-static ULONG WINAPI SAC_Release(ISpatialAudioClient *iface)
+-{
+-    SpatialAudioImpl *This = impl_from_ISpatialAudioClient(iface);
++static ULONG WINAPI SAC_Release(ISpatialAudioClient2 *iface)
++{
++    SpatialAudioImpl *This = impl_from_ISpatialAudioClient2(iface);
+     ULONG ref = InterlockedDecrement(&This->ref);
+     TRACE("(%p) new ref %lu\n", This, ref);
+     if (!ref) {
+@@ -641,7 +642,7 @@
+     return ref;
+ }
+ 
+-static HRESULT WINAPI SAC_GetStaticObjectPosition(ISpatialAudioClient *iface,
++static HRESULT WINAPI SAC_GetStaticObjectPosition(ISpatialAudioClient2 *iface,
+         AudioObjectType type, float *x, float *y, float *z)
+ {
+     UINT32 index;
+@@ -652,7 +653,7 @@
+     return S_OK;
+ }
+ 
+-static HRESULT WINAPI SAC_GetNativeStaticObjectTypeMask(ISpatialAudioClient *iface,
++static HRESULT WINAPI SAC_GetNativeStaticObjectTypeMask(ISpatialAudioClient2 *iface,
+         AudioObjectType *mask)
+ {
+     if (!mask) return E_POINTER;
+@@ -660,7 +661,7 @@
+     return S_OK;
+ }
+ 
+-static HRESULT WINAPI SAC_GetMaxDynamicObjectCount(ISpatialAudioClient *iface,
++static HRESULT WINAPI SAC_GetMaxDynamicObjectCount(ISpatialAudioClient2 *iface,
+         UINT32 *value)
+ {
+     if (!value) return E_POINTER;
+@@ -669,9 +670,9 @@
+ }
+ 
+ static HRESULT WINAPI SAC_GetSupportedAudioObjectFormatEnumerator(
+-        ISpatialAudioClient *iface, IAudioFormatEnumerator **enumerator)
+-{
+-    SpatialAudioImpl *This = impl_from_ISpatialAudioClient(iface);
++        ISpatialAudioClient2 *iface, IAudioFormatEnumerator **enumerator)
++{
++    SpatialAudioImpl *This = impl_from_ISpatialAudioClient2(iface);
+ 
+     TRACE("(%p)->(%p)\n", This, enumerator);
+ 
+@@ -681,10 +682,10 @@
+     return S_OK;
+ }
+ 
+-static HRESULT WINAPI SAC_GetMaxFrameCount(ISpatialAudioClient *iface,
++static HRESULT WINAPI SAC_GetMaxFrameCount(ISpatialAudioClient2 *iface,
+         const WAVEFORMATEX *format, UINT32 *count)
+ {
+-    SpatialAudioImpl *This = impl_from_ISpatialAudioClient(iface);
++    SpatialAudioImpl *This = impl_from_ISpatialAudioClient2(iface);
+     IAudioClient *client;
+     REFERENCE_TIME period;
+     HRESULT hr;
+@@ -701,10 +702,10 @@
+     return S_OK;
+ }
+ 
+-static HRESULT WINAPI SAC_IsAudioObjectFormatSupported(ISpatialAudioClient *iface,
++static HRESULT WINAPI SAC_IsAudioObjectFormatSupported(ISpatialAudioClient2 *iface,
+         const WAVEFORMATEX *format)
+ {
+-    SpatialAudioImpl *sac = impl_from_ISpatialAudioClient(iface);
++    SpatialAudioImpl *sac = impl_from_ISpatialAudioClient2(iface);
+ 
+     TRACE("sac %p, format %s.\n", sac, debugstr_fmtex(format));
+ 
+@@ -720,7 +721,7 @@
+     return S_OK;
+ }
+ 
+-static HRESULT WINAPI SAC_IsSpatialAudioStreamAvailable(ISpatialAudioClient *iface,
++static HRESULT WINAPI SAC_IsSpatialAudioStreamAvailable(ISpatialAudioClient2 *iface,
+         REFIID stream_uuid, const PROPVARIANT *info)
+ {
+     return IsEqualIID(stream_uuid, &IID_ISpatialAudioObjectRenderStream) ? S_OK : E_NOINTERFACE;
+@@ -817,10 +818,10 @@
+     return S_OK;
+ }
+ 
+-static HRESULT WINAPI SAC_ActivateSpatialAudioStream(ISpatialAudioClient *iface,
++static HRESULT WINAPI SAC_ActivateSpatialAudioStream(ISpatialAudioClient2 *iface,
+         const PROPVARIANT *prop, REFIID riid, void **stream)
+ {
+-    SpatialAudioImpl *This = impl_from_ISpatialAudioClient(iface);
++    SpatialAudioImpl *This = impl_from_ISpatialAudioClient2(iface);
+     SpatialAudioObjectRenderStreamActivationParams *params;
+     HRESULT hr;
+ 
+@@ -834,13 +835,23 @@
+ 
+         if(prop &&
+                 (prop->vt != VT_BLOB ||
+-                 prop->blob.cbSize != sizeof(SpatialAudioObjectRenderStreamActivationParams))){
++                 (prop->blob.cbSize != sizeof(SpatialAudioObjectRenderStreamActivationParams) &&
++                  prop->blob.cbSize != sizeof(SpatialAudioObjectRenderStreamActivationParams2)))){
+             WARN("Got invalid params\n");
+             *stream = NULL;
+             return E_INVALIDARG;
+         }
+ 
+         params = (SpatialAudioObjectRenderStreamActivationParams*) prop->blob.pBlobData;
++        if (prop->blob.cbSize == sizeof(SpatialAudioObjectRenderStreamActivationParams2))
++        {
++            const SpatialAudioObjectRenderStreamActivationParams2 *extended = (const void *)params;
++            if (extended->Options & ~SPATIAL_AUDIO_STREAM_OPTIONS_OFFLOAD) return E_INVALIDARG;
++            if (extended->Options & SPATIAL_AUDIO_STREAM_OPTIONS_OFFLOAD)
++                return AUDCLNT_E_ENDPOINT_OFFLOAD_NOT_CAPABLE;
++        }
++        if ((unsigned int)params->Category > AudioCategory_Media) return E_INVALIDARG;
++
+ 
+         if (params->MinDynamicObjectCount > params->MaxDynamicObjectCount ||
+             params->MaxDynamicObjectCount > SPATIAL_OBJECT_LIMIT) return SPTLAUDCLNT_E_NO_MORE_OBJECTS;
+@@ -873,7 +884,7 @@
+         list_init(&obj->objects);
+ 
+         obj->sa_client = This;
+-        SAC_AddRef(&This->ISpatialAudioClient_iface);
++        SAC_AddRef(&This->ISpatialAudioClient2_iface);
+ 
+         obj->params.ObjectFormat = clone_fmtex(obj->params.ObjectFormat);
+         obj->params.EventHandle = NULL;
+@@ -907,7 +918,7 @@
+             DeleteCriticalSection(&obj->lock);
+             free((void*)obj->params.ObjectFormat);
+             CloseHandle(obj->params.EventHandle);
+-            ISpatialAudioClient_Release(&obj->sa_client->ISpatialAudioClient_iface);
++            ISpatialAudioClient2_Release(&obj->sa_client->ISpatialAudioClient2_iface);
+             free(obj);
+             *stream = NULL;
+             return hr;
+@@ -923,7 +934,32 @@
+     return S_OK;
+ }
+ 
+-static ISpatialAudioClientVtbl ISpatialAudioClient_vtbl = {
++static HRESULT WINAPI SAC_IsOffloadCapable(ISpatialAudioClient2 *iface,
++        AUDIO_STREAM_CATEGORY category, BOOL *capable)
++{
++    SpatialAudioImpl *client = impl_from_ISpatialAudioClient2(iface);
++    DWORD state;
++    HRESULT hr;
++    if (!capable) return E_POINTER;
++    if ((unsigned int)category > AudioCategory_Media) return E_INVALIDARG;
++    if (FAILED(hr = IMMDevice_GetState(client->mmdev, &state))) return hr;
++    if (!(state & DEVICE_STATE_ACTIVE)) return AUDCLNT_E_DEVICE_INVALIDATED;
++    *capable = FALSE;
++    return S_OK;
++}
++
++static HRESULT WINAPI SAC_GetMaxFrameCountForCategory(ISpatialAudioClient2 *iface,
++        AUDIO_STREAM_CATEGORY category, BOOL offload, const WAVEFORMATEX *format, UINT32 *count)
++{
++    BOOL capable;
++    HRESULT hr;
++    if (!format || !count) return E_POINTER;
++    if (FAILED(hr = SAC_IsOffloadCapable(iface, category, &capable))) return hr;
++    /* Unsupported offload does not change the documented frame-count query. */
++    return SAC_GetMaxFrameCount(iface, format, count);
++}
++
++static ISpatialAudioClient2Vtbl ISpatialAudioClient2_vtbl = {
+     SAC_QueryInterface,
+     SAC_AddRef,
+     SAC_Release,
+@@ -935,25 +971,27 @@
+     SAC_IsAudioObjectFormatSupported,
+     SAC_IsSpatialAudioStreamAvailable,
+     SAC_ActivateSpatialAudioStream,
++    SAC_IsOffloadCapable,
++    SAC_GetMaxFrameCountForCategory,
+ };
+ 
+ static HRESULT WINAPI SAOFE_QueryInterface(IAudioFormatEnumerator *iface,
+         REFIID riid, void **ppvObject)
+ {
+     SpatialAudioImpl *This = impl_from_IAudioFormatEnumerator(iface);
+-    return SAC_QueryInterface(&This->ISpatialAudioClient_iface, riid, ppvObject);
++    return SAC_QueryInterface(&This->ISpatialAudioClient2_iface, riid, ppvObject);
+ }
+ 
+ static ULONG WINAPI SAOFE_AddRef(IAudioFormatEnumerator *iface)
+ {
+     SpatialAudioImpl *This = impl_from_IAudioFormatEnumerator(iface);
+-    return SAC_AddRef(&This->ISpatialAudioClient_iface);
++    return SAC_AddRef(&This->ISpatialAudioClient2_iface);
+ }
+ 
+ static ULONG WINAPI SAOFE_Release(IAudioFormatEnumerator *iface)
+ {
+     SpatialAudioImpl *This = impl_from_IAudioFormatEnumerator(iface);
+-    return SAC_Release(&This->ISpatialAudioClient_iface);
++    return SAC_Release(&This->ISpatialAudioClient2_iface);
+ }
+ 
+ static HRESULT WINAPI SAOFE_GetCount(IAudioFormatEnumerator *iface, UINT32 *count)
+@@ -998,7 +1036,7 @@
+     if (!obj) return E_OUTOFMEMORY;
+ 
+     obj->ref = 1;
+-    obj->ISpatialAudioClient_iface.lpVtbl = &ISpatialAudioClient_vtbl;
++    obj->ISpatialAudioClient2_iface.lpVtbl = &ISpatialAudioClient2_vtbl;
+     obj->IAudioFormatEnumerator_iface.lpVtbl = &IAudioFormatEnumerator_vtbl;
+ 
+     obj->object_fmtex.Format.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
+@@ -1012,7 +1050,7 @@
+     obj->mmdev = mmdev;
+     IMMDevice_AddRef(mmdev);
+ 
+-    *out = &obj->ISpatialAudioClient_iface;
+-
+-    return S_OK;
+-}
++    *out = (ISpatialAudioClient *)&obj->ISpatialAudioClient2_iface;
++
++    return S_OK;
++}
+--- a/dlls/mmdevapi/devenum.c
++++ b/dlls/mmdevapi/devenum.c
+@@ -832,7 +832,7 @@
+                 IDirectSoundCapture_Release((IDirectSoundCapture*)*ppv);
+         }
+     }
+-    else if (IsEqualIID(riid, &IID_ISpatialAudioClient))
++    else if (IsEqualIID(riid, &IID_ISpatialAudioClient) || IsEqualIID(riid, &IID_ISpatialAudioClient2))
+     {
+         hr = SpatialAudioClient_Create(iface, (ISpatialAudioClient**)ppv);
+     }

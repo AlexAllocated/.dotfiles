@@ -15,6 +15,8 @@ pub struct Port {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Node {
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub route_source: Option<String>,
 	pub id: String,
 	pub title: String,
 	pub kind: &'static str,
@@ -27,6 +29,7 @@ pub struct Node {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Edge {
+	pub route_source: Option<String>,
 	pub id: String,
 	pub source: String,
 	pub target: String,
@@ -54,6 +57,7 @@ fn port(id: &str, label: &str, direction: &'static str, editable: bool) -> Port 
 }
 fn edge(source: &str, target: &str, kind: &'static str, meter: Option<&str>, label: &str) -> Edge {
 	Edge {
+		route_source: None,
 		id: format!("{kind}:{source}:{target}"),
 		source: source.into(),
 		target: target.into(),
@@ -110,6 +114,7 @@ pub fn project(
 		),
 	] {
 		nodes.push(Node {
+			route_source: None,
 			id: id.into(),
 			title: title.into(),
 			kind,
@@ -129,6 +134,7 @@ pub fn project(
 		});
 	}
 	nodes.push(Node {
+		route_source: None,
 		id: "phone".into(),
 		title: "Phone Audio".into(),
 		kind: "device",
@@ -198,11 +204,7 @@ pub fn project(
 			detail.into()
 		};
 		let effect = if graph.platform == "linux" {
-			if matches!(id, "game" | "music") {
-				Some("Binaural spatial audio · headphone output")
-			} else {
-				None
-			}
+			None
 		} else {
 			effect
 		};
@@ -217,6 +219,7 @@ pub fn project(
 			inputs.push(port("fixed", "Filtered mic", "input", false));
 		}
 		nodes.push(Node {
+			route_source: None,
 			id: id.into(),
 			title: title.into(),
 			kind: if matches!(id, "chatgpt_in" | "comms_send") {
@@ -235,6 +238,125 @@ pub fn project(
 			effect,
 		});
 	}
+	let listening = runtime
+		.filter(|r| graph.platform == "linux" && r.online)
+		.map(|r| &r.listening_state);
+	if let Some(states) = listening {
+		for (bus, state) in states.iter().filter(|(_, s)| s.available) {
+			let id = format!("listen_{bus}");
+			nodes.push(Node {
+				route_source: Some(bus.clone()),
+				id: id.clone(),
+				title: format!("{} Listening", if bus == "game" { "Game" } else { "Media" }),
+				kind: "processor",
+				detail: state.reason.clone(),
+				meter: None,
+				inputs: vec![port(
+					"in",
+					if state.branches.is_empty() {
+						"Raw bus"
+					} else {
+						"Conventional sources"
+					},
+					"input",
+					false,
+				)],
+				outputs: vec![port("out", "Listening only", "output", true)],
+				effect: None,
+			});
+			if !state.split {
+				edges.push(edge(
+					bus,
+					&id,
+					"fixed",
+					Some(bus),
+					"Independent listening branch",
+				));
+			}
+			if !state.branches.is_empty() {
+				if let Some(raw) = nodes.iter_mut().find(|n| &n.id == bus) {
+					if !raw.inputs.iter().any(|p| p.id == "in") {
+						raw.inputs
+							.push(port("in", "Capture sources", "input", false));
+					}
+				}
+				for branch in &state.branches {
+					if !nodes.iter().any(|n| n.id == branch.source) {
+						nodes.push(Node {
+							route_source: None,
+							id: branch.source.clone(),
+							title: branch.title.clone(),
+							kind: "source",
+							detail: "Application audio stream".into(),
+							meter: None,
+							inputs: vec![],
+							outputs: vec![port("out", "Conventional audio", "output", false)],
+							effect: None,
+						});
+					}
+					edges.push(edge(
+						&branch.source,
+						bus,
+						"fixed",
+						None,
+						"Unprocessed capture",
+					));
+					if !state.split {
+						continue;
+					}
+					if let Some(filter) = &branch.filter {
+						if !nodes.iter().any(|n| &n.id == filter) {
+							nodes.push(Node {
+								route_source: Some(bus.clone()),
+								id: filter.clone(),
+								title: if branch.bypass {
+									"Headphone audio bypass".into()
+								} else {
+									format!("{} · Objects", branch.title)
+								},
+								kind: "processor",
+								detail: if branch.bypass {
+									"Conventional listening · application override"
+								} else if branch.active {
+									"Object rendering · measured timing"
+								} else {
+									"Conventional fallback · awaiting alignment"
+								}
+								.into(),
+								meter: None,
+								inputs: vec![port("in", "Conventional reference", "input", false)],
+								outputs: vec![port("out", "Listening only", "output", false)],
+								effect: None,
+							});
+						}
+						edges.push(edge(
+							&branch.source,
+							filter,
+							"fixed",
+							None,
+							"Independent listening branch",
+						));
+						if patches.iter().any(|p| {
+							&p.source == bus && matches!(p.destination.as_str(), "monitor" | "main_output")
+						}) {
+							let output = edge(filter, "main_output", "fixed", None, "Listening only");
+							if !edges.iter().any(|e| e.id == output.id) {
+								edges.push(output);
+							}
+						}
+					} else {
+						edges.push(edge(
+							&branch.source,
+							&id,
+							"fixed",
+							None,
+							"Conventional listening",
+						));
+					}
+				}
+			}
+		}
+	}
 	for patch in patches {
 		let mut e = edge(
 			&patch.source,
@@ -244,6 +366,15 @@ pub fn project(
 			"Unity gain",
 		);
 		e.route_destination = Some(patch.destination.clone());
+		if matches!(patch.destination.as_str(), "monitor" | "main_output")
+			&& listening
+				.and_then(|s| s.get(&patch.source))
+				.is_some_and(|s| s.available)
+		{
+			e.route_source = Some(patch.source.clone());
+			e.source = format!("listen_{}", patch.source);
+			e.label = "Listening only".into();
+		}
 		if patch.destination == "monitor" {
 			e.target = "main_output".into();
 		}
@@ -267,6 +398,7 @@ pub fn project(
 			.iter()
 			.any(|e| e.id.eq_ignore_ascii_case(&device.endpoint_id));
 		nodes.push(Node {
+			route_source: None,
 			id: device.id.clone(),
 			title: device.name.clone(),
 			kind: "device",

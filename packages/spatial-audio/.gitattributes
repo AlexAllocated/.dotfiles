@@ -1,0 +1,4 @@
+# Unified diffs need leading context spaces, including on otherwise empty lines.
+*.patch -whitespace
+# Preserve the upstream license text verbatim.
+COPYING.LIB -whitespace

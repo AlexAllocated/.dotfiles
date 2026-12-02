@@ -1,0 +1,620 @@
+--- a/dlls/mmdevapi/spatialaudio.c
++++ b/dlls/mmdevapi/spatialaudio.c
+@@ -34,6 +34,7 @@
+ #include "endpointvolume.h"
+ #include "audiopolicy.h"
+ #include "spatialaudioclient.h"
++#include "spatialaudiohrtf.h"
+ 
+ #include "mmdevapi_private.h"
+ #include <math.h>
+@@ -91,6 +92,8 @@
+ 
+ struct SpatialAudioObjectImpl {
+     ISpatialAudioObject ISpatialAudioObject_iface;
++    ISpatialAudioObjectForHrtf ISpatialAudioObjectForHrtf_iface;
++    struct sp_emitter emitter;
+     LONG ref;
+ 
+     SpatialAudioStreamImpl *sa_stream;
+@@ -109,6 +112,8 @@
+ 
+ struct SpatialAudioStreamImpl {
+     ISpatialAudioObjectRenderStream ISpatialAudioObjectRenderStream_iface;
++    ISpatialAudioObjectRenderStreamForHrtf ISpatialAudioObjectRenderStreamForHrtf_iface;
++    struct sp_emitter emitter;
+     LONG ref;
+     CRITICAL_SECTION lock;
+ 
+@@ -176,10 +181,13 @@
+     *ppv = NULL;
+ 
+     if (IsEqualIID(riid, &IID_IUnknown) ||
+-            IsEqualIID(riid, &IID_ISpatialAudioObjectBase) ||
+-            IsEqualIID(riid, &IID_ISpatialAudioObject)) {
++            IsEqualIID(riid, &IID_ISpatialAudioObjectBase))
++        *ppv = This->emitter.model == SP_HRTF ? (void *)&This->ISpatialAudioObjectForHrtf_iface :
++                                               (void *)&This->ISpatialAudioObject_iface;
++    else if (IsEqualIID(riid, &IID_ISpatialAudioObjectForHrtf) && This->emitter.model == SP_HRTF)
++        *ppv = &This->ISpatialAudioObjectForHrtf_iface;
++    else if (IsEqualIID(riid, &IID_ISpatialAudioObject) && This->emitter.model == SP_ORDINARY)
+         *ppv = &This->ISpatialAudioObject_iface;
+-    }
+     else
+         return E_NOINTERFACE;
+ 
+@@ -348,6 +356,174 @@
+     SAO_SetVolume,
+ };
+ 
++static SpatialAudioObjectImpl *impl_from_ISpatialAudioObjectForHrtf(ISpatialAudioObjectForHrtf *iface)
++{
++    return CONTAINING_RECORD(iface, SpatialAudioObjectImpl, ISpatialAudioObjectForHrtf_iface);
++}
++static HRESULT WINAPI SAOH_QueryInterface(ISpatialAudioObjectForHrtf *iface, REFIID riid, void **out)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    return SAO_QueryInterface(&object->ISpatialAudioObject_iface, riid, out);
++}
++static ULONG WINAPI SAOH_AddRef(ISpatialAudioObjectForHrtf *iface)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    return SAO_AddRef(&object->ISpatialAudioObject_iface);
++}
++static ULONG WINAPI SAOH_Release(ISpatialAudioObjectForHrtf *iface)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    return SAO_Release(&object->ISpatialAudioObject_iface);
++}
++static HRESULT WINAPI SAOH_GetBuffer(ISpatialAudioObjectForHrtf *iface, BYTE **data, UINT32 *bytes)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    return SAO_GetBuffer(&object->ISpatialAudioObject_iface, data, bytes);
++}
++static HRESULT WINAPI SAOH_SetEndOfStream(ISpatialAudioObjectForHrtf *iface, UINT32 frames)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    return SAO_SetEndOfStream(&object->ISpatialAudioObject_iface, frames);
++}
++static HRESULT WINAPI SAOH_IsActive(ISpatialAudioObjectForHrtf *iface, BOOL *active)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    return SAO_IsActive(&object->ISpatialAudioObject_iface, active);
++}
++static HRESULT WINAPI SAOH_GetAudioObjectType(ISpatialAudioObjectForHrtf *iface, AudioObjectType *type)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    return SAO_GetAudioObjectType(&object->ISpatialAudioObject_iface, type);
++}
++static HRESULT WINAPI SAOH_SetPosition(ISpatialAudioObjectForHrtf *iface, float x, float y, float z)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    return SAO_SetPosition(&object->ISpatialAudioObject_iface, x, y, z);
++}
++
++/* Spatial Audio's published example supplies linear distance limits. Keep this
++ * conversion separate from the renderer's explicit dB contract; native results
++ * are still needed to settle the discrepancy with the related HrtfApo API. */
++static HRESULT hrtf_decay(struct sp_emitter *emitter, const SpatialAudioHrtfDistanceDecay *decay)
++{
++    if (!decay) return E_POINTER;
++    if (!isfinite(decay->MinGain) || !isfinite(decay->MaxGain) ||
++        decay->MinGain <= 0 || decay->MaxGain <= 0) return E_INVALIDARG;
++    emitter->decay = decay->Type;
++    emitter->min_gain_db = 20 * log10f(decay->MinGain);
++    emitter->max_gain_db = 20 * log10f(decay->MaxGain);
++    emitter->unity_distance = decay->UnityGainDistance;
++    emitter->cutoff_distance = decay->CutoffDistance;
++    return sp_emitter_valid(emitter) ? S_OK : E_INVALIDARG;
++}
++static HRESULT hrtf_directivity(struct sp_emitter *emitter, const SpatialAudioHrtfDirectivityUnion *directivity)
++{
++    if (!directivity) return E_POINTER;
++    emitter->directivity = directivity->Omni.Type;
++    emitter->scaling = directivity->Omni.Scaling;
++    emitter->order = 1;
++    emitter->inner_angle = emitter->outer_angle = 0;
++    if (emitter->directivity == SP_CARDIOID) emitter->order = directivity->Cardiod.Order;
++    else if (emitter->directivity == SP_CONE)
++    {
++        emitter->inner_angle = directivity->Cone.InnerAngle;
++        emitter->outer_angle = directivity->Cone.OuterAngle;
++    }
++    return sp_emitter_valid(emitter) ? S_OK : E_INVALIDARG;
++}
++static HRESULT WINAPI SAOH_SetGain(ISpatialAudioObjectForHrtf *iface, float gain)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    struct sp_emitter emitter;
++    HRESULT hr;
++    EnterCriticalSection(&object->sa_stream->lock);
++    emitter = object->emitter;
++    hr = object_update_status(object);
++    if (SUCCEEDED(hr))
++    {
++        if (emitter.decay != SP_CUSTOM) hr = SPTLAUDCLNT_E_PROPERTY_NOT_SUPPORTED;
++        else emitter.gain_db = gain;
++        if (SUCCEEDED(hr) && !sp_emitter_valid(&emitter)) hr = E_INVALIDARG;
++        if (SUCCEEDED(hr)) object->emitter = emitter;
++    }
++    LeaveCriticalSection(&object->sa_stream->lock);
++    return hr;
++}
++static HRESULT WINAPI SAOH_SetOrientation(ISpatialAudioObjectForHrtf *iface, const SpatialAudioHrtfOrientation *orientation)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    struct sp_emitter emitter;
++    HRESULT hr;
++    EnterCriticalSection(&object->sa_stream->lock);
++    emitter = object->emitter;
++    hr = object_update_status(object);
++    if (SUCCEEDED(hr))
++    {
++        if (!orientation) hr = E_POINTER;
++        else memcpy(emitter.orientation, *orientation, sizeof(emitter.orientation));
++        if (SUCCEEDED(hr) && !sp_emitter_valid(&emitter)) hr = E_INVALIDARG;
++        if (SUCCEEDED(hr)) object->emitter = emitter;
++    }
++    LeaveCriticalSection(&object->sa_stream->lock);
++    return hr;
++}
++static HRESULT WINAPI SAOH_SetEnvironment(ISpatialAudioObjectForHrtf *iface, SpatialAudioHrtfEnvironmentType environment)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    struct sp_emitter emitter;
++    HRESULT hr;
++    EnterCriticalSection(&object->sa_stream->lock);
++    emitter = object->emitter;
++    hr = object_update_status(object);
++    if (SUCCEEDED(hr))
++    {
++        emitter.environment = environment;
++        if (SUCCEEDED(hr) && !sp_emitter_valid(&emitter)) hr = E_INVALIDARG;
++        if (SUCCEEDED(hr)) object->emitter = emitter;
++    }
++    LeaveCriticalSection(&object->sa_stream->lock);
++    return hr;
++}
++static HRESULT WINAPI SAOH_SetDistanceDecay(ISpatialAudioObjectForHrtf *iface, SpatialAudioHrtfDistanceDecay *decay)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    struct sp_emitter emitter;
++    HRESULT hr;
++    EnterCriticalSection(&object->sa_stream->lock);
++    emitter = object->emitter;
++    hr = object_update_status(object);
++    if (SUCCEEDED(hr))
++    {
++        hr = hrtf_decay(&emitter, decay);
++        if (SUCCEEDED(hr) && !sp_emitter_valid(&emitter)) hr = E_INVALIDARG;
++        if (SUCCEEDED(hr)) object->emitter = emitter;
++    }
++    LeaveCriticalSection(&object->sa_stream->lock);
++    return hr;
++}
++static HRESULT WINAPI SAOH_SetDirectivity(ISpatialAudioObjectForHrtf *iface, SpatialAudioHrtfDirectivityUnion *directivity)
++{
++    SpatialAudioObjectImpl *object = impl_from_ISpatialAudioObjectForHrtf(iface);
++    struct sp_emitter emitter;
++    HRESULT hr;
++    EnterCriticalSection(&object->sa_stream->lock);
++    emitter = object->emitter;
++    hr = object_update_status(object);
++    if (SUCCEEDED(hr))
++    {
++        hr = hrtf_directivity(&emitter, directivity);
++        if (SUCCEEDED(hr) && !sp_emitter_valid(&emitter)) hr = E_INVALIDARG;
++        if (SUCCEEDED(hr)) object->emitter = emitter;
++    }
++    LeaveCriticalSection(&object->sa_stream->lock);
++    return hr;
++}
++static const ISpatialAudioObjectForHrtfVtbl hrtf_object_vtbl = {
++    SAOH_QueryInterface, SAOH_AddRef, SAOH_Release, SAOH_GetBuffer, SAOH_SetEndOfStream,
++    SAOH_IsActive, SAOH_GetAudioObjectType, SAOH_SetPosition, SAOH_SetGain, SAOH_SetOrientation,
++    SAOH_SetEnvironment, SAOH_SetDistanceDecay, SAOH_SetDirectivity,
++};
++
+ static HRESULT WINAPI SAORS_QueryInterface(ISpatialAudioObjectRenderStream *iface,
+         REFIID riid, void **ppv)
+ {
+@@ -361,10 +537,13 @@
+     *ppv = NULL;
+ 
+     if (IsEqualIID(riid, &IID_IUnknown) ||
+-            IsEqualIID(riid, &IID_ISpatialAudioObjectRenderStreamBase) ||
+-            IsEqualIID(riid, &IID_ISpatialAudioObjectRenderStream)) {
++            IsEqualIID(riid, &IID_ISpatialAudioObjectRenderStreamBase))
++        *ppv = This->emitter.model == SP_HRTF ? (void *)&This->ISpatialAudioObjectRenderStreamForHrtf_iface :
++                                               (void *)&This->ISpatialAudioObjectRenderStream_iface;
++    else if (IsEqualIID(riid, &IID_ISpatialAudioObjectRenderStreamForHrtf) && This->emitter.model == SP_HRTF)
++        *ppv = &This->ISpatialAudioObjectRenderStreamForHrtf_iface;
++    else if (IsEqualIID(riid, &IID_ISpatialAudioObjectRenderStream) && This->emitter.model == SP_ORDINARY)
+         *ppv = &This->ISpatialAudioObjectRenderStream_iface;
+-    }
+     else
+         return E_NOINTERFACE;
+ 
+@@ -541,30 +720,32 @@
+                 out->bed = obj->type == AudioObjectType_Dynamic ? -1 : obj->static_idx;
+                 memcpy(out->position, obj->position, sizeof(out->position));
+                 out->gain = obj->volume;
++                out->emitter = obj->emitter;
+             }
+             if ((obj->started && !obj->touched) || obj->end_frames != ~0u) obj->active = FALSE;
+         }
+         if (This->export_active) {
+-        struct spatial_publish_params params = {This->export_handle, (UINT_PTR)This->scene};
+-        UINT32 i;
+-        This->scene->frame = This->export_frame;
+-        This->scene->frames = This->update_frames;
+-        This->scene->count = count;
+-        for (i = 0; i < count; ++i) {
+-            struct sp_record *record = &This->scene->objects[i];
+-            record->id = objects[i].id;
+-            record->frames = objects[i].frames;
+-            record->bed = objects[i].bed;
+-            record->gain = objects[i].gain;
+-            memcpy(record->position, objects[i].position, sizeof(record->position));
+-            memcpy(record->samples, objects[i].samples, record->frames * sizeof(float));
+-        }
+-        WINE_UNIX_CALL(spatial_publish, &params);
+-        if (params.result != 1) This->export_active = FALSE;
+-        This->export_frame += This->update_frames;
+-    }
+-    if (sp_render(This->renderer, objects, count, This->update_frames, 0,
+-                      This->conventional, This->headphones)) hr = E_FAIL;
++            struct spatial_publish_params params = {This->export_handle, (UINT_PTR)This->scene};
++            UINT32 i;
++            This->scene->frame = This->export_frame;
++            This->scene->frames = This->update_frames;
++            This->scene->count = count;
++            for (i = 0; i < count; ++i) {
++                struct sp_record *record = &This->scene->objects[i];
++                record->id = objects[i].id;
++                record->frames = objects[i].frames;
++                record->bed = objects[i].bed;
++                record->gain = objects[i].gain;
++                record->emitter = objects[i].emitter;
++                memcpy(record->position, objects[i].position, sizeof(record->position));
++                memcpy(record->samples, objects[i].samples, record->frames * sizeof(float));
++            }
++            WINE_UNIX_CALL(spatial_publish, &params);
++            if (params.result != 1) This->export_active = FALSE;
++            This->export_frame += This->update_frames;
++        }
++        if (sp_render(This->renderer, objects, count, This->update_frames, 0,
++                          This->conventional, This->headphones)) hr = E_FAIL;
+         else memcpy(This->buf, This->stream_fmtex.Format.nChannels == 8 ? This->conventional : This->headphones,
+                     This->update_frames * This->stream_fmtex.Format.nBlockAlign);
+         {
+@@ -607,6 +788,8 @@
+     obj->buf = calloc(This->period_frames, sizeof(float));
+     if (!obj->buf) { free(obj); hr = E_OUTOFMEMORY; goto done; }
+     obj->ISpatialAudioObject_iface.lpVtbl = &ISpatialAudioObject_vtbl;
++    obj->ISpatialAudioObjectForHrtf_iface.lpVtbl = &hrtf_object_vtbl;
++    obj->emitter = This->emitter;
+     obj->ref = 1;
+     obj->type = type;
+     obj->static_idx = type == AudioObjectType_Dynamic ? ~0u : AudioObjectType_to_index(type);
+@@ -638,6 +821,78 @@
+     SAORS_ActivateSpatialAudioObject,
+ };
+ 
++static SpatialAudioStreamImpl *impl_from_ISpatialAudioObjectRenderStreamForHrtf(ISpatialAudioObjectRenderStreamForHrtf *iface)
++{
++    return CONTAINING_RECORD(iface, SpatialAudioStreamImpl, ISpatialAudioObjectRenderStreamForHrtf_iface);
++}
++static HRESULT WINAPI SAORSH_QueryInterface(ISpatialAudioObjectRenderStreamForHrtf *iface, REFIID riid, void **out)
++{
++    SpatialAudioStreamImpl *stream = impl_from_ISpatialAudioObjectRenderStreamForHrtf(iface);
++    return SAORS_QueryInterface(&stream->ISpatialAudioObjectRenderStream_iface, riid, out);
++}
++static ULONG WINAPI SAORSH_AddRef(ISpatialAudioObjectRenderStreamForHrtf *iface)
++{
++    SpatialAudioStreamImpl *stream = impl_from_ISpatialAudioObjectRenderStreamForHrtf(iface);
++    return SAORS_AddRef(&stream->ISpatialAudioObjectRenderStream_iface);
++}
++static ULONG WINAPI SAORSH_Release(ISpatialAudioObjectRenderStreamForHrtf *iface)
++{
++    SpatialAudioStreamImpl *stream = impl_from_ISpatialAudioObjectRenderStreamForHrtf(iface);
++    return SAORS_Release(&stream->ISpatialAudioObjectRenderStream_iface);
++}
++static HRESULT WINAPI SAORSH_GetAvailableDynamicObjectCount(ISpatialAudioObjectRenderStreamForHrtf *iface, UINT32 *count)
++{
++    SpatialAudioStreamImpl *stream = impl_from_ISpatialAudioObjectRenderStreamForHrtf(iface);
++    return SAORS_GetAvailableDynamicObjectCount(&stream->ISpatialAudioObjectRenderStream_iface, count);
++}
++static HRESULT WINAPI SAORSH_GetService(ISpatialAudioObjectRenderStreamForHrtf *iface, REFIID iid, void **out)
++{
++    SpatialAudioStreamImpl *stream = impl_from_ISpatialAudioObjectRenderStreamForHrtf(iface);
++    return SAORS_GetService(&stream->ISpatialAudioObjectRenderStream_iface, iid, out);
++}
++static HRESULT WINAPI SAORSH_Start(ISpatialAudioObjectRenderStreamForHrtf *iface)
++{
++    SpatialAudioStreamImpl *stream = impl_from_ISpatialAudioObjectRenderStreamForHrtf(iface);
++    return SAORS_Start(&stream->ISpatialAudioObjectRenderStream_iface);
++}
++static HRESULT WINAPI SAORSH_Stop(ISpatialAudioObjectRenderStreamForHrtf *iface)
++{
++    SpatialAudioStreamImpl *stream = impl_from_ISpatialAudioObjectRenderStreamForHrtf(iface);
++    return SAORS_Stop(&stream->ISpatialAudioObjectRenderStream_iface);
++}
++static HRESULT WINAPI SAORSH_Reset(ISpatialAudioObjectRenderStreamForHrtf *iface)
++{
++    SpatialAudioStreamImpl *stream = impl_from_ISpatialAudioObjectRenderStreamForHrtf(iface);
++    return SAORS_Reset(&stream->ISpatialAudioObjectRenderStream_iface);
++}
++static HRESULT WINAPI SAORSH_BeginUpdatingAudioObjects(ISpatialAudioObjectRenderStreamForHrtf *iface, UINT32 *count, UINT32 *frames)
++{
++    SpatialAudioStreamImpl *stream = impl_from_ISpatialAudioObjectRenderStreamForHrtf(iface);
++    return SAORS_BeginUpdatingAudioObjects(&stream->ISpatialAudioObjectRenderStream_iface, count, frames);
++}
++static HRESULT WINAPI SAORSH_EndUpdatingAudioObjects(ISpatialAudioObjectRenderStreamForHrtf *iface)
++{
++    SpatialAudioStreamImpl *stream = impl_from_ISpatialAudioObjectRenderStreamForHrtf(iface);
++    return SAORS_EndUpdatingAudioObjects(&stream->ISpatialAudioObjectRenderStream_iface);
++}
++static HRESULT WINAPI SAORSH_ActivateSpatialAudioObjectForHrtf(ISpatialAudioObjectRenderStreamForHrtf *iface,
++        AudioObjectType type, ISpatialAudioObjectForHrtf **out)
++{
++    SpatialAudioStreamImpl *stream = impl_from_ISpatialAudioObjectRenderStreamForHrtf(iface);
++    ISpatialAudioObject *object;
++    HRESULT hr;
++    if (!out) return E_POINTER;
++    *out = NULL;
++    hr = SAORS_ActivateSpatialAudioObject(&stream->ISpatialAudioObjectRenderStream_iface, type, &object);
++    if (SUCCEEDED(hr)) *out = &impl_from_ISpatialAudioObject(object)->ISpatialAudioObjectForHrtf_iface;
++    return hr;
++}
++static const ISpatialAudioObjectRenderStreamForHrtfVtbl hrtf_stream_vtbl = {
++    SAORSH_QueryInterface, SAORSH_AddRef, SAORSH_Release, SAORSH_GetAvailableDynamicObjectCount,
++    SAORSH_GetService, SAORSH_Start, SAORSH_Stop, SAORSH_Reset, SAORSH_BeginUpdatingAudioObjects,
++    SAORSH_EndUpdatingAudioObjects, SAORSH_ActivateSpatialAudioObjectForHrtf,
++};
++
+ static HRESULT WINAPI SAC_QueryInterface(ISpatialAudioClient2 *iface, REFIID riid, void **ppv)
+ {
+     SpatialAudioImpl *This = impl_from_ISpatialAudioClient2(iface);
+@@ -764,7 +1019,8 @@
+ static HRESULT WINAPI SAC_IsSpatialAudioStreamAvailable(ISpatialAudioClient2 *iface,
+         REFIID stream_uuid, const PROPVARIANT *info)
+ {
+-    return IsEqualIID(stream_uuid, &IID_ISpatialAudioObjectRenderStream) ? S_OK : E_NOINTERFACE;
++    return IsEqualIID(stream_uuid, &IID_ISpatialAudioObjectRenderStream) ||
++           IsEqualIID(stream_uuid, &IID_ISpatialAudioObjectRenderStreamForHrtf) ? S_OK : E_NOINTERFACE;
+ }
+ 
+ static WAVEFORMATEX *clone_fmtex(const WAVEFORMATEX *src)
+@@ -881,32 +1137,48 @@
+     SpatialAudioImpl *This = impl_from_ISpatialAudioClient2(iface);
+     SpatialAudioObjectRenderStreamActivationParams *params;
+     HRESULT hr;
++    BOOL hrtf = IsEqualIID(riid, &IID_ISpatialAudioObjectRenderStreamForHrtf);
++    struct sp_emitter emitter = {0};
+ 
+     TRACE("(%p)->(%s, %p)\n", This, debugstr_guid(riid), stream);
+ 
+     if (!stream) return E_POINTER;
+     *stream = NULL;
+     if (!prop || !prop->blob.pBlobData) return E_INVALIDARG;
+-    if(IsEqualIID(riid, &IID_ISpatialAudioObjectRenderStream)){
++    if(hrtf || IsEqualIID(riid, &IID_ISpatialAudioObjectRenderStream)){
+         SpatialAudioStreamImpl *obj;
+ 
+-        if(prop &&
+-                (prop->vt != VT_BLOB ||
+-                 (prop->blob.cbSize != sizeof(SpatialAudioObjectRenderStreamActivationParams) &&
+-                  prop->blob.cbSize != sizeof(SpatialAudioObjectRenderStreamActivationParams2)))){
+-            WARN("Got invalid params\n");
+-            *stream = NULL;
+-            return E_INVALIDARG;
+-        }
+-
+-        params = (SpatialAudioObjectRenderStreamActivationParams*) prop->blob.pBlobData;
+-        if (prop->blob.cbSize == sizeof(SpatialAudioObjectRenderStreamActivationParams2))
++        if (prop->vt != VT_BLOB) return E_INVALIDARG;
++        if (hrtf)
+         {
+-            const SpatialAudioObjectRenderStreamActivationParams2 *extended = (const void *)params;
+-            if (extended->Options & ~SPATIAL_AUDIO_STREAM_OPTIONS_OFFLOAD) return E_INVALIDARG;
+-            if (extended->Options & SPATIAL_AUDIO_STREAM_OPTIONS_OFFLOAD)
+-                return AUDCLNT_E_ENDPOINT_OFFLOAD_NOT_CAPABLE;
+-        }
++            const SpatialAudioHrtfActivationParams *extended = (const void *)prop->blob.pBlobData;
++            if (prop->blob.cbSize != sizeof(SpatialAudioHrtfActivationParams) &&
++                prop->blob.cbSize != sizeof(SpatialAudioHrtfActivationParams2)) return E_INVALIDARG;
++            if (prop->blob.cbSize == sizeof(SpatialAudioHrtfActivationParams2))
++            {
++                SPATIAL_AUDIO_STREAM_OPTIONS options = ((const SpatialAudioHrtfActivationParams2 *)extended)->Options;
++                if (options & ~SPATIAL_AUDIO_STREAM_OPTIONS_OFFLOAD) return E_INVALIDARG;
++                if (options & SPATIAL_AUDIO_STREAM_OPTIONS_OFFLOAD) return AUDCLNT_E_ENDPOINT_OFFLOAD_NOT_CAPABLE;
++            }
++            emitter = sp_emitter_default();
++            if (extended->DistanceDecay && FAILED(hr = hrtf_decay(&emitter, extended->DistanceDecay))) return hr;
++            if (extended->Directivity && FAILED(hr = hrtf_directivity(&emitter, extended->Directivity))) return hr;
++            if (extended->Environment) emitter.environment = *extended->Environment;
++            if (extended->Orientation) memcpy(emitter.orientation, *extended->Orientation, sizeof(emitter.orientation));
++            if (!sp_emitter_valid(&emitter)) return E_INVALIDARG;
++        }
++        else
++        {
++            if (prop->blob.cbSize != sizeof(SpatialAudioObjectRenderStreamActivationParams) &&
++                prop->blob.cbSize != sizeof(SpatialAudioObjectRenderStreamActivationParams2)) return E_INVALIDARG;
++            if (prop->blob.cbSize == sizeof(SpatialAudioObjectRenderStreamActivationParams2))
++            {
++                const SpatialAudioObjectRenderStreamActivationParams2 *extended = (const void *)prop->blob.pBlobData;
++                if (extended->Options & ~SPATIAL_AUDIO_STREAM_OPTIONS_OFFLOAD) return E_INVALIDARG;
++                if (extended->Options & SPATIAL_AUDIO_STREAM_OPTIONS_OFFLOAD) return AUDCLNT_E_ENDPOINT_OFFLOAD_NOT_CAPABLE;
++            }
++        }
++        params = (SpatialAudioObjectRenderStreamActivationParams *)prop->blob.pBlobData;
+         if ((unsigned int)params->Category > AudioCategory_Media) return E_INVALIDARG;
+ 
+ 
+@@ -932,6 +1204,8 @@
+         if (!obj) return E_OUTOFMEMORY;
+ 
+         obj->ISpatialAudioObjectRenderStream_iface.lpVtbl = &ISpatialAudioObjectRenderStream_vtbl;
++        obj->ISpatialAudioObjectRenderStreamForHrtf_iface.lpVtbl = &hrtf_stream_vtbl;
++        obj->emitter = emitter;
+         obj->ref = 1;
+         memcpy(&obj->params, params, sizeof(obj->params));
+ 
+@@ -986,7 +1260,8 @@
+             return hr;
+         }
+ 
+-        *stream = &obj->ISpatialAudioObjectRenderStream_iface;
++        *stream = hrtf ? (void *)&obj->ISpatialAudioObjectRenderStreamForHrtf_iface :
++                         (void *)&obj->ISpatialAudioObjectRenderStream_iface;
+     }else{
+         FIXME("Unsupported audio stream IID: %s\n", debugstr_guid(riid));
+         *stream = NULL;
+--- a/include/Makefile.in
++++ b/include/Makefile.in
+@@ -910,6 +910,7 @@
+ 	socketapi.h \
+ 	softpub.h \
+ 	spatialaudioclient.idl \
++	spatialaudiohrtf.idl \
+ 	specstrings.h \
+ 	specstrings_strict.h \
+ 	sperror.h \
+--- /dev/null
++++ b/include/spatialaudiohrtf.idl
+@@ -0,0 +1,124 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Public Windows spatial HRTF ABI. Structure packing follows the Windows SDK.
++ */
++import "spatialaudioclient.idl";
++
++typedef [v1_enum] enum SpatialAudioHrtfDirectivityType
++{
++    SpatialAudioHrtfDirectivity_OmniDirectional = 0,
++    SpatialAudioHrtfDirectivity_Cardioid = 1,
++    SpatialAudioHrtfDirectivity_Cone = 2,
++} SpatialAudioHrtfDirectivityType;
++
++typedef [v1_enum] enum SpatialAudioHrtfEnvironmentType
++{
++    SpatialAudioHrtfEnvironment_Small = 0,
++    SpatialAudioHrtfEnvironment_Medium = 1,
++    SpatialAudioHrtfEnvironment_Large = 2,
++    SpatialAudioHrtfEnvironment_Outdoors = 3,
++    SpatialAudioHrtfEnvironment_Average = 4,
++} SpatialAudioHrtfEnvironmentType;
++
++typedef [v1_enum] enum SpatialAudioHrtfDistanceDecayType
++{
++    SpatialAudioHrtfDistanceDecay_NaturalDecay = 0,
++    SpatialAudioHrtfDistanceDecay_CustomDecay = 1,
++} SpatialAudioHrtfDistanceDecayType;
++
++cpp_quote("#pragma pack(push, 1)")
++typedef struct SpatialAudioHrtfDirectivity
++{
++    SpatialAudioHrtfDirectivityType Type;
++    float Scaling;
++} SpatialAudioHrtfDirectivity;
++
++typedef struct SpatialAudioHrtfDirectivityCardioid
++{
++    SpatialAudioHrtfDirectivity directivity;
++    float Order;
++} SpatialAudioHrtfDirectivityCardioid;
++
++typedef struct SpatialAudioHrtfDirectivityCone
++{
++    SpatialAudioHrtfDirectivity directivity;
++    float InnerAngle;
++    float OuterAngle;
++} SpatialAudioHrtfDirectivityCone;
++
++typedef union SpatialAudioHrtfDirectivityUnion
++{
++    SpatialAudioHrtfDirectivityCone Cone;
++    SpatialAudioHrtfDirectivityCardioid Cardiod;
++    SpatialAudioHrtfDirectivity Omni;
++} SpatialAudioHrtfDirectivityUnion;
++
++typedef struct SpatialAudioHrtfDistanceDecay
++{
++    SpatialAudioHrtfDistanceDecayType Type;
++    float MaxGain;
++    float MinGain;
++    float UnityGainDistance;
++    float CutoffDistance;
++} SpatialAudioHrtfDistanceDecay;
++
++typedef float SpatialAudioHrtfOrientation[9];
++
++typedef struct SpatialAudioHrtfActivationParams
++{
++    const WAVEFORMATEX *ObjectFormat;
++    AudioObjectType StaticObjectTypeMask;
++    UINT32 MinDynamicObjectCount;
++    UINT32 MaxDynamicObjectCount;
++    AUDIO_STREAM_CATEGORY Category;
++    HANDLE EventHandle;
++    ISpatialAudioObjectRenderStreamNotify *NotifyObject;
++    SpatialAudioHrtfDistanceDecay *DistanceDecay;
++    SpatialAudioHrtfDirectivityUnion *Directivity;
++    SpatialAudioHrtfEnvironmentType *Environment;
++    SpatialAudioHrtfOrientation *Orientation;
++} SpatialAudioHrtfActivationParams;
++
++typedef struct SpatialAudioHrtfActivationParams2
++{
++    const WAVEFORMATEX *ObjectFormat;
++    AudioObjectType StaticObjectTypeMask;
++    UINT32 MinDynamicObjectCount;
++    UINT32 MaxDynamicObjectCount;
++    AUDIO_STREAM_CATEGORY Category;
++    HANDLE EventHandle;
++    ISpatialAudioObjectRenderStreamNotify *NotifyObject;
++    SpatialAudioHrtfDistanceDecay *DistanceDecay;
++    SpatialAudioHrtfDirectivityUnion *Directivity;
++    SpatialAudioHrtfEnvironmentType *Environment;
++    SpatialAudioHrtfOrientation *Orientation;
++    SPATIAL_AUDIO_STREAM_OPTIONS Options;
++} SpatialAudioHrtfActivationParams2;
++cpp_quote("#pragma pack(pop)")
++
++[
++    object,
++    uuid(d7436ade-1978-4e14-aba0-555bd8eb83b4),
++    pointer_default(unique),
++    local
++]
++interface ISpatialAudioObjectForHrtf : ISpatialAudioObjectBase
++{
++    HRESULT SetPosition([in] float x, [in] float y, [in] float z);
++    HRESULT SetGain([in] float gain);
++    HRESULT SetOrientation([in] const SpatialAudioHrtfOrientation *orientation);
++    HRESULT SetEnvironment([in] SpatialAudioHrtfEnvironmentType environment);
++    HRESULT SetDistanceDecay([in] SpatialAudioHrtfDistanceDecay *distanceDecay);
++    HRESULT SetDirectivity([in] SpatialAudioHrtfDirectivityUnion *directivity);
++}
++
++[
++    object,
++    uuid(e08deef9-5363-406e-9fdc-080ee247bbe0),
++    pointer_default(unique),
++    local
++]
++interface ISpatialAudioObjectRenderStreamForHrtf : ISpatialAudioObjectRenderStreamBase
++{
++    HRESULT ActivateSpatialAudioObjectForHrtf([in] AudioObjectType type,
++        [out] ISpatialAudioObjectForHrtf **audioObject);
++}
+--- a/dlls/mmdevapi/devenum.c
++++ b/dlls/mmdevapi/devenum.c
+@@ -36,6 +36,7 @@
+ #include "endpointvolume.h"
+ #include "audiopolicy.h"
+ #include "spatialaudioclient.h"
++#include "spatialaudiohrtf.h"
+ 
+ #include "mmdevapi_private.h"
+ #include "devpkey.h"

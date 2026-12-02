@@ -7,6 +7,7 @@ export type Port = {
 	fanIn: boolean;
 };
 export type GraphNode = {
+	routeSource?: string;
 	id: string;
 	title: string;
 	kind: string;
@@ -17,6 +18,7 @@ export type GraphNode = {
 	effect?: string;
 };
 export type GraphEdge = {
+	routeSource?: string | null;
 	routeDestination?: string | null;
 	id: string;
 	source: string;
@@ -34,6 +36,11 @@ export type Noise = {
 	attenuation_limit_db: number;
 	post_filter_beta: number;
 };
+export type ApplicationListening = {
+	already_binaural: boolean;
+	tracking: boolean;
+	head_relative: boolean;
+};
 export type Runtime = {
 	schemaVersion: number;
 	session: string;
@@ -43,6 +50,30 @@ export type Runtime = {
 	updatedAt: number;
 	patches: Patch[];
 	suppression: Noise;
+	listening?: {
+		game: "automatic" | "objects" | "channels" | "bypass";
+		music: "automatic" | "objects" | "channels" | "bypass";
+		applications: Record<string, ApplicationListening>;
+	};
+	listeningState?: Record<
+		string,
+		{
+			requested: string;
+			active: string;
+			available: boolean;
+			reason: string;
+			branches?: {
+				source: string;
+				title: string;
+				filter: string | null;
+				active: boolean;
+				application: string;
+				bypass?: boolean;
+				tracking: string;
+				bufferingMs?: number | null;
+			}[];
+		}
+	>;
 	canUndo: boolean;
 	canRedo: boolean;
 	error?: string;

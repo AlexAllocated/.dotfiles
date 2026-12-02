@@ -40,7 +40,7 @@ pub(crate) fn check_schema(version: u32) -> Result<()> {
 	Ok(())
 }
 pub(crate) fn check_controls_schema(version: u32) -> Result<()> {
-	if !matches!(version, 1 | 2) {
+	if !matches!(version, 1 | 2 | 3) {
 		bail!("Unsupported audio controls schema {version}; refusing to overwrite it");
 	}
 	Ok(())
@@ -68,6 +68,18 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
 	file.take(MAX_BYTES + 1).read_to_end(&mut data)?;
 	Ok(serde_json::from_slice(&data)?)
 }
+pub(crate) fn backup_legacy_controls(config: &Path, controls: &RuntimeControls) -> Result<()> {
+	let backup = directory(config).join("pre-listening-controls.toml");
+	if controls.schema_version < 3 && !backup.exists() {
+		match fs::read(runtime_controls_path(config)) {
+			Ok(bytes) => atomic_write(&backup, &bytes)?,
+			Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+			Err(error) => return Err(error.into()),
+		}
+	}
+	Ok(())
+}
+
 fn directory(config: &Path) -> PathBuf {
 	config.with_file_name("control-v1")
 }
@@ -103,6 +115,17 @@ impl EngineLock {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
+	RecenterListening {
+		application: String,
+	},
+	ApplicationListening {
+		application: String,
+		settings: crate::listening::Application,
+	},
+	Listening {
+		bus: String,
+		mode: crate::listening::Mode,
+	},
 	AddDevice {
 		device: crate::devices::Binding,
 	},
@@ -156,6 +179,10 @@ pub struct Status {
 	pub updated_at: u64,
 	pub patches: Vec<PatchConnection>,
 	pub suppression: NoiseSuppressionConfig,
+	#[serde(default)]
+	pub listening: crate::listening::Controls,
+	#[serde(default)]
+	pub listening_state: std::collections::BTreeMap<String, crate::listening::State>,
 	pub can_undo: bool,
 	pub can_redo: bool,
 	pub error: Option<String>,
@@ -229,6 +256,9 @@ pub trait Backend {
 	fn activate(&mut self, staged: &mut Self::Staged) -> Result<()>;
 	fn rollback(&mut self, staged: Self::Staged) -> Result<()>;
 	fn finish(&mut self, staged: Self::Staged);
+	fn recenter(&mut self, _: &str) -> Result<()> {
+		bail!("Head tracking is unavailable on this backend")
+	}
 }
 pub struct Server {
 	path: PathBuf,
@@ -258,6 +288,8 @@ impl Server {
 			updated_at: now(),
 			patches: effective.patchbay.connections.clone(),
 			suppression: effective.noise_suppression.clone(),
+			listening: effective.listening.clone(),
+			listening_state: Default::default(),
 			can_undo: false,
 			can_redo: false,
 			error: None,
@@ -323,13 +355,43 @@ impl Server {
 	}
 	fn candidate(&self, edit: &Edit) -> Result<RuntimeControls> {
 		let mut controls = self.controls.clone();
-		controls.schema_version = 2;
+		controls.schema_version = 3;
 		let mut devices = self.config.devices.clone();
 		let mut edges = self.config.patchbay.connections.clone();
 		match edit {
+			Edit::RecenterListening { .. } => bail!("Recenter is a transient listening command"),
+			Edit::ApplicationListening {
+				application,
+				settings,
+			} => {
+				#[cfg(not(target_os = "linux"))]
+				bail!("Listening controls require the Linux engine");
+				if application.trim().is_empty()
+					|| application.len() > 512
+					|| application.chars().any(char::is_control)
+				{
+					bail!("Invalid application identity");
+				}
+				let mut listening = self.config.listening.clone();
+				listening
+					.applications
+					.insert(application.clone(), settings.clone());
+				controls.listening = Some(listening);
+			}
+			Edit::Listening { bus, mode } => {
+				#[cfg(not(target_os = "linux"))]
+				bail!("Listening controls require the Linux engine");
+				let mut listening = self.config.listening.clone();
+				match bus.as_str() {
+					"game" => listening.game = *mode,
+					"music" => listening.music = *mode,
+					_ => bail!("This bus has no listening effect"),
+				}
+				controls.listening = Some(listening);
+			}
 			Edit::AddDevice { device } => {
 				devices.push(device.clone());
-				controls.schema_version = 2;
+				controls.schema_version = 3;
 			}
 			Edit::RemoveDevice { id } => {
 				if !devices.iter().any(|d| &d.id == id) {
@@ -337,7 +399,7 @@ impl Server {
 				}
 				devices.retain(|d| &d.id != id);
 				edges.retain(|e| &e.source != id && &e.destination != id);
-				controls.schema_version = 2;
+				controls.schema_version = 3;
 			}
 			Edit::Connect {
 				source,
@@ -403,6 +465,9 @@ impl Server {
 	}
 	fn effective(&self, controls: &RuntimeControls) -> Config {
 		let mut config = self.config.clone();
+		if let Some(listening) = &controls.listening {
+			config.listening = listening.clone();
+		}
 		if let Some(devices) = &controls.devices {
 			config.devices = devices.clone();
 		}
@@ -465,11 +530,17 @@ impl Server {
 		if load_runtime_controls(&self.path)? != self.controls {
 			bail!("Controls changed outside the engine; restart Array to adopt them safely");
 		}
+		if let Edit::RecenterListening { application } = &request.edit {
+			// Calibration is transient. The request/reply protocol still checks
+			// session, revision and duplicate IDs, but routing undo stays intact.
+			return backend.recenter(application);
+		}
 		let mut next = self.candidate(&request.edit)?;
 		// Materialize missing legacy defaults only in the transaction/history,
 		// never by overwriting the imported file during startup.
 		let mut previous = self.controls.clone();
-		previous.schema_version = 2;
+		previous.schema_version = 3;
+		previous.listening = Some(self.config.listening.clone());
 		previous.devices = Some(self.config.devices.clone());
 		previous.patchbay = Some(PatchbayControls {
 			connections: self.config.patchbay.connections.clone(),
@@ -502,6 +573,7 @@ impl Server {
 				&self.root.join("last-good.toml"),
 				toml::to_string_pretty(&self.controls)?.as_bytes(),
 			)?;
+			backup_legacy_controls(&self.path, &self.controls)?;
 			atomic_write(
 				&runtime_controls_path(&self.path),
 				toml::to_string_pretty(&next)?.as_bytes(),
@@ -535,6 +607,7 @@ impl Server {
 		self.status.patches = self.config.patchbay.connections.clone();
 		self.status.suppression = self.config.noise_suppression.clone();
 		self.status.devices = self.config.devices.clone();
+		self.status.listening = self.config.listening.clone();
 		self.status.can_undo = !self.undo.is_empty();
 		self.status.can_redo = !self.redo.is_empty();
 		let _ = fs::remove_file(self.root.join("prepared.json"));
@@ -574,9 +647,14 @@ mod tests {
 		fail_stage: bool,
 		fail_activate: bool,
 		staged: usize,
+		recentered: usize,
 	}
 	impl Backend for Fake {
 		type Staged = (Vec<PatchConnection>, Vec<PatchConnection>);
+		fn recenter(&mut self, _: &str) -> Result<()> {
+			self.recentered += 1;
+			Ok(())
+		}
 		fn stage(&mut self, old: &Config, new: &Config) -> Result<Self::Staged> {
 			self.staged += 1;
 			if self.fail_stage {
@@ -620,6 +698,98 @@ mod tests {
 			expected_revision: server.status.revision,
 			edit,
 		}
+	}
+	#[test]
+	fn recenter_is_deduplicated_without_changing_routing_history() {
+		let (_dir, mut server, mut backend) = fixture();
+		let controls = server.controls.clone();
+		let req = request(
+			&server,
+			Edit::RecenterListening {
+				application: "game.exe".into(),
+			},
+		);
+		assert!(server.execute(&req, &mut backend).unwrap().applied);
+		assert!(server.execute(&req, &mut backend).unwrap().applied);
+		assert_eq!(backend.recentered, 1);
+		assert_eq!(server.controls, controls);
+		assert!(!server.status.can_undo);
+	}
+	#[test]
+	fn application_listening_persists_and_undo_preserves_routes() {
+		let (dir, mut server, mut backend) = fixture();
+		let routes = server.config.patchbay.connections.clone();
+		let settings = crate::listening::Application {
+			already_binaural: true,
+			tracking: true,
+			head_relative: true,
+		};
+		let req = request(
+			&server,
+			Edit::ApplicationListening {
+				application: "game.exe".into(),
+				settings: settings.clone(),
+			},
+		);
+		assert!(server.execute(&req, &mut backend).unwrap().applied);
+		assert_eq!(
+			Config::load(&dir.path().join("config.toml"))
+				.unwrap()
+				.listening
+				.applications["game.exe"],
+			settings
+		);
+		let undo = request(&server, Edit::Undo);
+		assert!(server.execute(&undo, &mut backend).unwrap().applied);
+		assert!(server.config.listening.applications.is_empty());
+		assert_eq!(server.config.patchbay.connections, routes);
+	}
+	#[test]
+	fn listening_changes_preserve_routes_and_undo_and_backup_legacy_controls() {
+		let (dir, server, mut backend) = fixture();
+		let path = server.path.clone();
+		drop(server);
+		let legacy = "schema_version = 2\nrevision = 7\n[patchbay]\nconnections = []\n";
+		fs::write(runtime_controls_path(&path), legacy).unwrap();
+		let mut server = Server::new(&path, Config::load(&path).unwrap()).unwrap();
+		let req = request(
+			&server,
+			Edit::Listening {
+				bus: "game".into(),
+				mode: crate::listening::Mode::Channels,
+			},
+		);
+		assert!(server.execute(&req, &mut backend).unwrap().applied);
+		assert!(server.config().patchbay.connections.is_empty());
+		assert_eq!(
+			Config::load(&path).unwrap().listening.game,
+			crate::listening::Mode::Channels
+		);
+		assert_eq!(
+			fs::read_to_string(dir.path().join("control-v1/pre-listening-controls.toml")).unwrap(),
+			legacy
+		);
+		let undo = request(&server, Edit::Undo);
+		assert!(server.execute(&undo, &mut backend).unwrap().applied);
+		assert_eq!(
+			server.config().listening.game,
+			crate::listening::Mode::Automatic
+		);
+		assert!(server.config().patchbay.connections.is_empty());
+		let redo = request(&server, Edit::Redo);
+		assert!(server.execute(&redo, &mut backend).unwrap().applied);
+		assert_eq!(
+			server.config().listening.game,
+			crate::listening::Mode::Channels
+		);
+		let invalid = request(
+			&server,
+			Edit::Listening {
+				bus: "comms".into(),
+				mode: crate::listening::Mode::Channels,
+			},
+		);
+		assert!(!server.execute(&invalid, &mut backend).unwrap().applied);
 	}
 	fn music() -> Edit {
 		Edit::Connect {
@@ -717,7 +887,7 @@ mod tests {
 			},
 		);
 		assert!(s.execute(&req, &mut b).unwrap().applied);
-		assert_eq!(load_runtime_controls(&s.path).unwrap().schema_version, 2);
+		assert_eq!(load_runtime_controls(&s.path).unwrap().schema_version, 3);
 		assert!(!Config::load(&s.path)
 			.unwrap()
 			.patchbay

@@ -1,0 +1,55 @@
+--- a/dlls/mmdevapi/spatialaudio.c
++++ b/dlls/mmdevapi/spatialaudio.c
+@@ -206,8 +206,10 @@
+         /* Keep submitted samples alive until EndUpdating even when the caller
+          * releases its final reference immediately after SetEndOfStream. */
+         if (This->sa_stream->update_frames != ~0u) {
++            SpatialAudioStreamImpl *stream = This->sa_stream;
+             This->release_pending = TRUE;
+-            LeaveCriticalSection(&This->sa_stream->lock);
++            LeaveCriticalSection(&stream->lock);
++            ISpatialAudioObjectRenderStream_Release(&stream->ISpatialAudioObjectRenderStream_iface);
+             return 0;
+         }
+         list_remove(&This->entry);
+@@ -382,18 +384,27 @@
+ static ULONG WINAPI SAORS_Release(ISpatialAudioObjectRenderStream *iface)
+ {
+     SpatialAudioStreamImpl *This = impl_from_ISpatialAudioObjectRenderStream(iface);
++    SpatialAudioObjectImpl *object, *next;
+     ULONG ref = InterlockedDecrement(&This->ref);
+     TRACE("(%p) new ref %lu\n", This, ref);
+     if(!ref){
+         IAudioClient_Stop(This->client);
+         if(This->update_frames != ~0 && This->update_frames > 0)
+-            IAudioRenderClient_ReleaseBuffer(This->render, This->update_frames, 0);
++            IAudioRenderClient_ReleaseBuffer(This->render, This->update_frames, AUDCLNT_BUFFERFLAGS_SILENT);
+         IAudioRenderClient_Release(This->render);
+         IAudioClient_Release(This->client);
+         if(This->params.NotifyObject)
+             ISpatialAudioObjectRenderStreamNotify_Release(This->params.NotifyObject);
+         free((void*)This->params.ObjectFormat);
+         CloseHandle(This->params.EventHandle);
++        /* Only internally retained submitted buffers can remain: live objects
++         * each hold a stream reference, while released objects do not. */
++        LIST_FOR_EACH_ENTRY_SAFE(object, next, &This->objects, SpatialAudioObjectImpl, entry)
++        {
++            list_remove(&object->entry);
++            free(object->buf);
++            free(object);
++        }
+         DeleteCriticalSection(&This->lock);
+         ISpatialAudioClient2_Release(&This->sa_client->ISpatialAudioClient2_iface);
+         if (This->export_handle) {
+@@ -565,8 +576,9 @@
+     This->update_frames = ~0u;
+     LIST_FOR_EACH_ENTRY_SAFE(obj, next, &This->objects, SpatialAudioObjectImpl, entry) {
+         if (obj->release_pending) {
+-            obj->ref = 1;
+-            SAO_Release(&obj->ISpatialAudioObject_iface);
++            list_remove(&obj->entry);
++            free(obj->buf);
++            free(obj);
+         }
+     }
+     LeaveCriticalSection(&This->lock);

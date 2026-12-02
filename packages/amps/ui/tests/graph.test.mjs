@@ -208,3 +208,14 @@ test("repair an already-saved overlap without resetting the rest of the graph", 
 	assert.deepEqual(result.music, saved.music);
 	assert.equal(result.phone.y, 256);
 });
+
+test("listening projection edits the original route without exposing processed capture", () => {
+	const effect = { id: "listen_game", routeSource: "game", inputs: [{id: "in", editable: false}], outputs: [{id: "out", editable: true}] };
+	const graph = {...topology, nodes: [...topology.nodes, effect]};
+	const wire = {source: "listen_game", target: "main_output", routeSource: "game", routeDestination: "monitor"};
+	assert.deepEqual(edgeRoute(wire), {source: "game", destination: "monitor"});
+	assert.deepEqual(connectionRoute(connection("listen_game", "main_output"), wire), {source: "game", destination: "monitor"});
+	assert.match(validateConnection(graph, patches, connection("listen_game", "music")), /Listening effects/);
+	assert.equal(validateConnection(graph, patches, connection("listen_game", "main_output"), "game:monitor"), null);
+	assert.match(validateConnection(graph, patches, connection("listen_game", "main_output")), /already exists/);
+});

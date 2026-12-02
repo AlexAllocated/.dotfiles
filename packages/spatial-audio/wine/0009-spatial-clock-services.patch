@@ -1,0 +1,28 @@
+--- a/dlls/mmdevapi/spatialaudio.c
++++ b/dlls/mmdevapi/spatialaudio.c
+@@ -613,8 +613,23 @@
+         REFIID riid, void **service)
+ {
+     SpatialAudioStreamImpl *This = impl_from_ISpatialAudioObjectRenderStream(iface);
+-    FIXME("(%p)->(%s, %p)\n", This, debugstr_guid(riid), service);
+-    return E_NOTIMPL;
++    IAudioClock *clock;
++    HRESULT hr;
++
++    TRACE("(%p)->(%s, %p)\n", This, debugstr_guid(riid), service);
++    if (!service) return E_POINTER;
++    *service = NULL;
++    if (IsEqualIID(riid, &IID_IAudioClock2))
++    {
++        hr = IAudioClient_GetService(This->client, &IID_IAudioClock, (void **)&clock);
++        if (FAILED(hr)) return hr;
++        hr = IAudioClock_QueryInterface(clock, riid, service);
++        IAudioClock_Release(clock);
++        return hr;
++    }
++    if (IsEqualIID(riid, &IID_IAudioClock) || IsEqualIID(riid, &IID_IAudioStreamVolume))
++        return IAudioClient_GetService(This->client, riid, service);
++    return E_NOINTERFACE;
+ }
+ 
+ static HRESULT WINAPI SAORS_Start(ISpatialAudioObjectRenderStream *iface)

@@ -1,0 +1,20 @@
+--- a/dlls/mmdevapi/spatialaudio.c
++++ b/dlls/mmdevapi/spatialaudio.c
+@@ -1103,6 +1103,17 @@
+         }
+     }
+ 
++    /* Exported scenes need a conventional reference even when activation used
++     * a stereo default endpoint. Keep the full bed in the source stream; the
++     * existing backend conversion handles its eventual physical destination. */
++    if (stream->export_handle)
++    {
++        stream->stream_fmtex.Format.nChannels = 8;
++        stream->stream_fmtex.dwChannelMask = KSAUDIO_SPEAKER_7POINT1_SURROUND;
++        stream->stream_fmtex.Format.nBlockAlign = 8 * sizeof(float);
++        stream->stream_fmtex.Format.nAvgBytesPerSec = stream->stream_fmtex.Format.nSamplesPerSec * 8 * sizeof(float);
++    }
++
+     hr = IAudioClient_Initialize(stream->client, AUDCLNT_SHAREMODE_SHARED,
+             AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_NOPERSIST | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+             period, 0, &stream->stream_fmtex.Format, NULL);

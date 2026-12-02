@@ -1,0 +1,128 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later
+ * Public spatial metadata ABI. A format GUID defines command interpretation;
+ * exposing these declarations does not advertise support for an unknown format.
+ */
+import "spatialaudioclient.idl";
+cpp_quote("#define SPATIAL_AUDIO_STANDARD_COMMANDS_START 200")
+cpp_quote("#define SPATIAL_AUDIO_POSITION 200")
+cpp_quote("#define SPATIAL_AUDIO_POSITION_BYTE_COUNT (sizeof(float) * 3)")
+typedef [v1_enum] enum SpatialAudioMetadataWriterOverflowMode
+{
+    SpatialAudioMetadataWriterOverflow_Fail = 0,
+    SpatialAudioMetadataWriterOverflow_MergeWithNew = 1,
+    SpatialAudioMetadataWriterOverflow_MergeWithLast = 2,
+} SpatialAudioMetadataWriterOverflowMode;
+typedef [v1_enum] enum SpatialAudioMetadataCopyMode
+{
+    SpatialAudioMetadataCopy_Overwrite = 0,
+    SpatialAudioMetadataCopy_Append = 1,
+    SpatialAudioMetadataCopy_AppendMergeWithLast = 2,
+    SpatialAudioMetadataCopy_AppendMergeWithFirst = 3,
+} SpatialAudioMetadataCopyMode;
+cpp_quote("#pragma pack(push, 1)")
+typedef struct SpatialAudioMetadataItemsInfo
+{
+    UINT16 FrameCount;
+    UINT16 ItemCount;
+    UINT16 MaxItemCount;
+    UINT32 MaxValueBufferLength;
+} SpatialAudioMetadataItemsInfo;
+typedef struct SpatialAudioObjectRenderStreamForMetadataActivationParams
+{
+    const WAVEFORMATEX *ObjectFormat;
+    AudioObjectType StaticObjectTypeMask;
+    UINT32 MinDynamicObjectCount;
+    UINT32 MaxDynamicObjectCount;
+    AUDIO_STREAM_CATEGORY Category;
+    HANDLE EventHandle;
+    GUID MetadataFormatId;
+    UINT16 MaxMetadataItemCount;
+    const PROPVARIANT *MetadataActivationParams;
+    ISpatialAudioObjectRenderStreamNotify *NotifyObject;
+} SpatialAudioObjectRenderStreamForMetadataActivationParams;
+typedef struct SpatialAudioObjectRenderStreamForMetadataActivationParams2
+{
+    const WAVEFORMATEX *ObjectFormat;
+    AudioObjectType StaticObjectTypeMask;
+    UINT32 MinDynamicObjectCount;
+    UINT32 MaxDynamicObjectCount;
+    AUDIO_STREAM_CATEGORY Category;
+    HANDLE EventHandle;
+    GUID MetadataFormatId;
+    UINT32 MaxMetadataItemCount;
+    const PROPVARIANT *MetadataActivationParams;
+    ISpatialAudioObjectRenderStreamNotify *NotifyObject;
+    SPATIAL_AUDIO_STREAM_OPTIONS Options;
+} SpatialAudioObjectRenderStreamForMetadataActivationParams2;
+cpp_quote("#pragma pack(pop)")
+
+[object, uuid(bcd7c78f-3098-4f22-b547-a2f25a381269), pointer_default(unique), local]
+interface ISpatialAudioMetadataItems : IUnknown
+{
+    HRESULT GetFrameCount([out] UINT16 *frameCount);
+    HRESULT GetItemCount([out] UINT16 *itemCount);
+    HRESULT GetMaxItemCount([out] UINT16 *maxItemCount);
+    HRESULT GetMaxValueBufferLength([out] UINT32 *maxValueBufferLength);
+    HRESULT GetInfo([out] SpatialAudioMetadataItemsInfo *info);
+}
+[object, uuid(1b17ca01-2955-444d-a430-537dc589a844), pointer_default(unique), local]
+interface ISpatialAudioMetadataWriter : IUnknown
+{
+    HRESULT Open([in] ISpatialAudioMetadataItems *metadataItems);
+    HRESULT WriteNextItem([in] UINT16 frameOffset);
+    HRESULT WriteNextItemCommand([in] BYTE commandID, [in] const void *valueBuffer, [in] UINT32 valueBufferLength);
+    HRESULT Close();
+}
+[object, uuid(b78e86a2-31d9-4c32-94d2-7df40fc7ebec), pointer_default(unique), local]
+interface ISpatialAudioMetadataReader : IUnknown
+{
+    HRESULT Open([in] ISpatialAudioMetadataItems *metadataItems);
+    HRESULT ReadNextItem([out] UINT8 *commandCount, [out] UINT16 *frameOffset);
+    HRESULT ReadNextItemCommand([out] BYTE *commandID, [in] void *valueBuffer,
+        [in] UINT32 maxValueBufferLength, [out] UINT32 *valueBufferLength);
+    HRESULT Close();
+}
+[object, uuid(d224b233-e251-4fd0-9ca2-d5ecf9a68404), pointer_default(unique), local]
+interface ISpatialAudioMetadataCopier : IUnknown
+{
+    HRESULT Open([in] ISpatialAudioMetadataItems *metadataItems);
+    HRESULT CopyMetadataForFrames([in] UINT16 copyFrameCount, [in] SpatialAudioMetadataCopyMode copyMode,
+        [in] ISpatialAudioMetadataItems *dstMetadataItems, [out] UINT16 *itemsCopied);
+    HRESULT Close();
+}
+[object, uuid(42640a16-e1bd-42d9-9ff6-031ab71a2dba), pointer_default(unique), local]
+interface ISpatialAudioMetadataItemsBuffer : IUnknown
+{
+    HRESULT AttachToBuffer([in] BYTE *buffer, [in] UINT32 bufferLength);
+    HRESULT AttachToPopulatedBuffer([in] BYTE *buffer, [in] UINT32 bufferLength);
+    HRESULT DetachBuffer();
+}
+[object, uuid(777d4a3b-f6ff-4a26-85dc-68d7cdeda1d4), pointer_default(unique), local]
+interface ISpatialAudioMetadataClient : IUnknown
+{
+    HRESULT ActivateSpatialAudioMetadataItems([in] UINT16 maxItemCount, [in] UINT16 frameCount,
+        [out] ISpatialAudioMetadataItemsBuffer **metadataItemsBuffer, [out] ISpatialAudioMetadataItems **metadataItems);
+    HRESULT GetSpatialAudioMetadataItemsBufferLength([in] UINT16 maxItemCount, [out] UINT32 *bufferLength);
+    HRESULT ActivateSpatialAudioMetadataWriter([in] SpatialAudioMetadataWriterOverflowMode overflowMode,
+        [out] ISpatialAudioMetadataWriter **metadataWriter);
+    HRESULT ActivateSpatialAudioMetadataCopier([out] ISpatialAudioMetadataCopier **metadataCopier);
+    HRESULT ActivateSpatialAudioMetadataReader([out] ISpatialAudioMetadataReader **metadataReader);
+}
+[object, uuid(0df2c94b-f5f9-472d-af6b-c46e0ac9cd05), pointer_default(unique), local]
+interface ISpatialAudioObjectForMetadataCommands : ISpatialAudioObjectBase
+{
+    HRESULT WriteNextMetadataCommand([in] BYTE commandID, [in] void *valueBuffer, [in] UINT32 valueBufferLength);
+}
+[object, uuid(ddea49ff-3bc0-4377-8aad-9fbcfd808566), pointer_default(unique), local]
+interface ISpatialAudioObjectForMetadataItems : ISpatialAudioObjectBase
+{
+    HRESULT GetSpatialAudioMetadataItems([out] ISpatialAudioMetadataItems **metadataItems);
+}
+[object, uuid(bbc9c907-48d5-4a2e-a0c7-f7f0d67c1fb1), pointer_default(unique), local]
+interface ISpatialAudioObjectRenderStreamForMetadata : ISpatialAudioObjectRenderStreamBase
+{
+    HRESULT ActivateSpatialAudioObjectForMetadataCommands([in] AudioObjectType type,
+        [out] ISpatialAudioObjectForMetadataCommands **audioObject);
+    HRESULT ActivateSpatialAudioObjectForMetadataItems([in] AudioObjectType type,
+        [out] ISpatialAudioObjectForMetadataItems **audioObject);
+}

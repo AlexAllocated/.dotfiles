@@ -551,6 +551,15 @@ function Console() {
 	);
 	const selected = snapshot?.topology.nodes.find(n => n.id === selection),
 		selectedEdge = snapshot?.topology.edges.find(e => e.id === edgeSelection);
+	const selectedBranch = Object.values(snapshot?.runtime?.listeningState ?? {})
+		.flatMap(state => state.branches ?? [])
+		.find(
+			branch =>
+				branch.source === selected?.id || (branch.filter === selected?.id && !branch.bypass)
+		);
+	const applicationListening = snapshot?.runtime?.listening?.applications?.[
+		selectedBranch?.application ?? ""
+	] ?? { already_binaural: false, tracking: false, head_relative: false };
 	const highlighted = useMemo(
 		() => focusTrace(snapshot?.topology ?? { nodes: [], edges: [] }, selection, edgeSelection),
 		[snapshot?.topology, selection, edgeSelection]
@@ -835,6 +844,83 @@ function Console() {
 										insert.
 									</p>
 								)}
+								{selected.routeSource && (
+									<label>
+										Listening effect
+										<select
+											aria-label="Listening effect"
+											disabled={!online || busy}
+											value={
+												snapshot.runtime?.listening?.[
+													selected.routeSource === "game" ? "game" : "music"
+												] ?? "automatic"
+											}
+											onChange={event =>
+												void transact({
+													kind: "listening",
+													bus: selected.routeSource,
+													mode: event.target.value
+												})
+											}
+										>
+											<option value="automatic">Automatic</option>
+											<option value="objects">Object rendering</option>
+											<option value="channels">Channel virtualization</option>
+											<option value="bypass">Bypass</option>
+										</select>
+										<p className="binding">
+											Capture stays unprocessed. Bypass games that already produce
+											headphone audio.
+										</p>
+									</label>
+								)}
+								{selectedBranch?.application && (
+									<fieldset disabled={!online || busy}>
+										<legend>This application</legend>
+										{(
+											[
+												["already_binaural", "Already produces headphone audio"],
+												["tracking", "Head tracking through Quest / ALVR"],
+												["head_relative", "Game already follows head movement"]
+											] as const
+										).map(([key, label]) => (
+											<label key={key}>
+												<input
+													type="checkbox"
+													checked={applicationListening[key]}
+													onChange={event =>
+														void transact({
+															kind: "application_listening",
+															application: selectedBranch.application,
+															settings: {
+																...applicationListening,
+																[key]: event.target.checked
+															}
+														})
+													}
+												/>
+												{label}
+											</label>
+										))}
+										<p className="binding">
+											Tracking: {selectedBranch.tracking || "off"}.
+											{selectedBranch.bufferingMs != null &&
+												` Listening buffer: ${selectedBranch.bufferingMs.toFixed(1)} ms.`}{" "}
+											Device and ALVR transport latency are additional and not measured.
+										</p>
+										<button
+											disabled={selectedBranch.tracking !== "active"}
+											onClick={() =>
+												void transact({
+													kind: "recenter_listening",
+													application: selectedBranch.application
+												})
+											}
+										>
+											Recenter head tracking
+										</button>
+									</fieldset>
+								)}
 								{selected.meter && <Peak id={selected.meter} />}
 							</>
 						)}
@@ -953,8 +1039,8 @@ function Console() {
 									</p>
 								)}
 								<p className="hint">
-									Use these selectors to choose your listening output and microphone.
-									Main output volume affects listening, not the separate bus recordings.
+									Use these selectors to choose your listening output and microphone. Main
+									output volume affects listening, not the separate bus recordings.
 								</p>
 							</section>
 						)}

@@ -8,6 +8,9 @@ import signal
 import subprocess
 import tempfile
 import time
+from test_listening import verify as verify_listening
+from test_objects import verify as verify_objects
+from test_wine_objects import verify as verify_wine_objects
 
 
 def run(engine, pipewire_config):
@@ -109,6 +112,12 @@ def run(engine, pipewire_config):
             rms = math.sqrt(sum(value * value for value in pcm) / len(pcm))
             assert .01 < rms < .3, rms
             print(f"Verified real Media → Comms Mic samples: {len(pcm)}, RMS={rms:.4f}", flush=True)
+            if env.get("AMPS_SPATIAL_FILTERS"):
+                verify_listening(root, env, children, log, edit)
+                if env.get("AMPS_TEST_SPATIAL_BUILD"):
+                    verify_objects(root, env, children, log, edit)
+                    if env.get("AMPS_TEST_WINE"):
+                        verify_wine_objects(root, env, children, log, edit)
             children[2].send_signal(signal.SIGINT)
             assert children[2].wait(timeout=10) == 0
             assert not json.loads(state_path.read_text())["online"]

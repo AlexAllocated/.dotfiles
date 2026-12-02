@@ -189,7 +189,53 @@ impl Drop for Process {
 	}
 }
 
+// A listening worker may restart without taking down raw capture or communications.
+struct ListeningWorker {
+	process: Option<Process>,
+	config: PathBuf,
+	retry_at: Instant,
+}
+impl ListeningWorker {
+	fn poll(&mut self) {
+		if let Some(process) = &mut self.process {
+			match process.0.try_wait() {
+				Ok(None) => return,
+				result => {
+					tracing::warn!(
+						?result,
+						"Listening renderer exited; using conventional audio"
+					);
+					self.process = None;
+					self.retry_at = Instant::now() + Duration::from_secs(2);
+				}
+			}
+		}
+		if Instant::now() < self.retry_at {
+			return;
+		}
+		match Command::new("pipewire")
+			.arg("-c")
+			.arg(&self.config)
+			.stdin(Stdio::null())
+			.stdout(Stdio::null())
+			.spawn()
+		{
+			Ok(child) => self.process = Some(Process(child)),
+			Err(error) => {
+				tracing::warn!(%error, "Cannot restart listening renderer");
+				self.retry_at = Instant::now() + Duration::from_secs(2);
+			}
+		}
+	}
+}
+
 fn bus(id: &str, name: &str) -> Result<Process> {
+	let channels = if id == "game" { "8" } else { "2" };
+	let positions = if id == "game" {
+		"[ FL FR FC LFE RL RR SL SR ]"
+	} else {
+		"[ FL FR ]"
+	};
 	let capture = json!({"adapter.auto-port-config":{"mode":"dsp","monitor":false,"position":"preserve"},"node.name":format!("amps.{id}.sink"),"node.description":format!("AMPS {name}"),
 		"media.class":"Audio/Sink","node.virtual":true,"node.autoconnect":false,"priority.session":0});
 	let playback = json!({"adapter.auto-port-config":{"mode":"dsp","monitor":false,"position":"preserve"},"node.name":format!("amps.{id}"),"node.description":format!("AMPS {name}"),
@@ -199,6 +245,10 @@ fn bus(id: &str, name: &str) -> Result<Process> {
 			.args([
 				"--name",
 				&format!("amps-{id}"),
+				"--channels",
+				channels,
+				"--channel-map",
+				positions,
 				"--latency",
 				"20",
 				"--capture-props",
@@ -249,6 +299,185 @@ fn filter_config(plugin: &str, engine: &str) -> Value {
 	value
 }
 
+fn listening_available(objects: &[Value], bus: &str) -> bool {
+	node(objects, &format!("amps.listen.{bus}.input")).is_some_and(|n| n["info"]["state"] != "error")
+		&& !ports(objects, &format!("amps.listen.{bus}"), "out").is_empty()
+}
+
+fn bypass_available(objects: &[Value], bus: &str) -> bool {
+	node(objects, &format!("amps.listen.{bus}.dry.input"))
+		.is_some_and(|n| n["info"]["state"] != "error")
+		&& !ports(objects, &format!("amps.listen.{bus}.dry"), "out").is_empty()
+}
+
+fn binaural_outputs(config: &Config, objects: &[Value], bus: &str) -> BTreeSet<u64> {
+	if config.listening.mode(bus) != crate::listening::Mode::Channels {
+		return BTreeSet::new();
+	}
+	let inputs: BTreeSet<_> = ports(objects, &format!("amps.{bus}.sink"), "in")
+		.into_iter()
+		.map(|p| p.0)
+		.collect();
+	let incoming: BTreeSet<_> = objects
+		.iter()
+		.filter(|o| {
+			o["type"] == "PipeWire:Interface:Link"
+				&& o["info"]["input-port-id"]
+					.as_u64()
+					.is_some_and(|p| inputs.contains(&p))
+		})
+		.filter_map(|o| o["info"]["output-port-id"].as_u64())
+		.collect();
+	objects
+		.iter()
+		.filter(|o| {
+			o["type"] == "PipeWire:Interface:Node"
+				&& config
+					.listening
+					.applications
+					.get(&application_key(o))
+					.is_some_and(|a| a.already_binaural)
+		})
+		.flat_map(|o| {
+			ports(objects, text(props(o), "node.name"), "out")
+				.into_iter()
+				.map(|p| p.0)
+		})
+		.filter(|p| incoming.contains(p))
+		.collect()
+}
+
+fn listening_states(
+	config: &Config,
+	objects: &[Value],
+) -> BTreeMap<String, crate::listening::State> {
+	["game", "music"]
+		.into_iter()
+		.map(|bus| {
+			let mut state = crate::listening::state(
+				config.listening.mode(bus),
+				listening_available(objects, bus),
+			);
+			let replacements: Vec<_> = object_branches(objects, bus)
+				.into_iter()
+				.filter(|b| replace_branch(config, bus, b) && state.available)
+				.collect();
+			let bypass = binaural_outputs(config, objects, bus);
+			if !replacements.is_empty() || !bypass.is_empty() {
+				state.active = if config.listening.mode(bus) == crate::listening::Mode::Channels {
+					crate::listening::Mode::Channels
+				} else if replacements.iter().any(|b| b.active) {
+					crate::listening::Mode::Objects
+				} else {
+					crate::listening::Mode::Bypass
+				};
+				state.reason = if state.active == crate::listening::Mode::Channels {
+					"Channel virtualization · already-binaural streams bypass".into()
+				} else if state.active == crate::listening::Mode::Objects {
+					"Verified object audio · other applications stay conventional".into()
+				} else {
+					"Object stream awaiting alignment · conventional playback".into()
+				};
+			}
+			state.split = state.available
+				&& (!replacements.is_empty() || (!bypass.is_empty() && bypass_available(objects, bus)));
+			if !state.available {
+				state.active = crate::listening::Mode::Bypass;
+				state.reason = "Listening filter unavailable · conventional playback".into();
+			} else if !bypass.is_empty() && !bypass_available(objects, bus) {
+				state.active = crate::listening::Mode::Bypass;
+				state.reason = "Application bypass unavailable · conventional playback".into();
+			}
+			let targets: BTreeSet<_> = ports(objects, &format!("amps.{bus}.sink"), "in")
+				.into_iter()
+				.map(|p| p.0)
+				.collect();
+			let source_ids: BTreeSet<_> = objects
+				.iter()
+				.filter(|o| {
+					o["type"] == "PipeWire:Interface:Link"
+						&& o["info"]["input-port-id"]
+							.as_u64()
+							.is_some_and(|p| targets.contains(&p))
+				})
+				.filter_map(|o| o["info"]["output-node-id"].as_u64())
+				.collect();
+			for source in objects.iter().filter(|o| {
+				o["type"] == "PipeWire:Interface:Node"
+					&& o["id"].as_u64().is_some_and(|id| source_ids.contains(&id))
+			}) {
+				let replacement = replacements
+					.iter()
+					.find(|b| b.source == text(props(source), "node.name"));
+				state.branches.push(crate::listening::Branch {
+					source: format!("stream_{}", source["id"]),
+					title: props(source)["application.name"]
+						.as_str()
+						.unwrap_or(text(props(source), "node.name"))
+						.into(),
+					filter: replacement.map(|b| b.filter.clone()).or_else(|| {
+						(state.available
+							&& bypass_available(objects, bus)
+							&& ports(objects, text(props(source), "node.name"), "out")
+								.iter()
+								.any(|p| bypass.contains(&p.0)))
+						.then(|| format!("amps.listen.{bus}.dry"))
+					}),
+					bypass: replacement.is_none()
+						&& ports(objects, text(props(source), "node.name"), "out")
+							.iter()
+							.any(|p| bypass.contains(&p.0)),
+					active: replacement.is_some_and(|b| b.active),
+					buffering_ms: replacement
+						.and_then(|b| node(objects, &b.filter))
+						.and_then(|n| {
+							let value = &props(n)["spatial.buffering.ms"];
+							value.as_f64().or_else(|| value.as_str()?.parse().ok())
+						})
+						.filter(|value| value.is_finite() && (0.0..=10000.0).contains(value)),
+					application: application_key(source),
+					tracking: replacement
+						.and_then(|b| node(objects, &b.filter))
+						.map(|n| text(props(n), "spatial.tracking.state").to_owned())
+						.unwrap_or_else(|| "off".into()),
+				});
+			}
+			(bus.into(), state)
+		})
+		.collect()
+}
+
+// The conventional stereo capture/downmix is a separate, immutable graph.
+// Listening controls can never address this node or its coefficients.
+fn downmix_config() -> Value {
+	let channels = ["FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR"];
+	let mut nodes: Vec<Value> = channels
+		.iter()
+		.map(|c| json!({"type":"builtin", "name":c, "label":"copy"}))
+		.collect();
+	let mut links = Vec::new();
+	for (ear, inputs) in [
+		("left", ["FL", "FC", "LFE", "RL", "SL"]),
+		("right", ["FR", "FC", "LFE", "RR", "SR"]),
+	] {
+		nodes.push(json!({"type":"builtin", "name":ear, "label":"mixer",
+			"control":{"Gain 1":1.0,"Gain 2":0.70710678,"Gain 3":0.5,"Gain 4":0.70710678,"Gain 5":0.70710678}}));
+		for (i, channel) in inputs.iter().enumerate() {
+			links.push(json!({"output":format!("{channel}:Out"),"input":format!("{ear}:In {}",i+1)}));
+		}
+	}
+	let mut client = filter_config("", "downmix");
+	client["context.modules"][4]["args"] = json!({
+		"node.description":"AMPS Game Conventional Stereo", "audio.rate":48000,
+		"capture.props":{"node.name":"amps.game.stereo.input","audio.channels":8,"audio.position":channels,
+			"node.autoconnect":false,"node.virtual":true,"adapter.auto-port-config":{"mode":"dsp","monitor":false,"position":"preserve"}},
+		"playback.props":{"node.name":"amps.game.stereo","audio.channels":2,"audio.position":["FL","FR"],
+			"node.autoconnect":false,"node.virtual":true,"adapter.auto-port-config":{"mode":"dsp","monitor":false,"position":"preserve"}},
+		"filter.graph":{"nodes":nodes,"links":links,"inputs":channels.map(|c|format!("{c}:In")),"outputs":["left:Out","right:Out"]}
+	});
+	client
+}
+
 type Links = BTreeSet<(u64, u64)>;
 fn ports(objects: &[Value], name: &str, direction: &str) -> Vec<(u64, String)> {
 	let Some(n) = node(objects, name) else {
@@ -281,9 +510,232 @@ fn wire(objects: &[Value], source: &str, target: &str, links: &mut Links) -> boo
 	}
 	true
 }
+
+struct ObjectBranch {
+	source: String,
+	application: String,
+	filter: String,
+	verified: bool,
+	active: bool,
+}
+
+fn application_key(source: &Value) -> String {
+	let binary = text(props(source), "application.process.binary");
+	let name = text(props(source), "application.name");
+	// Pulse sees the shared Wine loader as the Unix executable. Wine's context
+	// name identifies the Windows application; otherwise every game would share
+	// one already-binaural/tracking override.
+	if matches!(
+		binary.rsplit('/').next().unwrap_or(binary),
+		"wine" | "wine64" | "wine-preloader" | "wine64-preloader"
+	) && !name.is_empty()
+	{
+		format!("wine:{name}")
+	} else if !binary.is_empty() {
+		binary.into()
+	} else {
+		name.into()
+	}
+}
+
+// Establish identity from one Wine stream and its complete conventional route.
+// Process names are not unique enough: one process can own several streams.
+fn object_branches(objects: &[Value], bus: &str) -> Vec<ObjectBranch> {
+	let bus_ports: BTreeMap<_, _> = ports(objects, &format!("amps.{bus}.sink"), "in")
+		.into_iter()
+		.collect();
+	let existing: Links = objects
+		.iter()
+		.filter(|o| o["type"] == "PipeWire:Interface:Link")
+		.filter_map(|o| {
+			Some((
+				o["info"]["output-port-id"].as_u64()?,
+				o["info"]["input-port-id"].as_u64()?,
+			))
+		})
+		.collect();
+	let mut branches = Vec::new();
+	if bus_ports.len() != 8 {
+		return branches;
+	}
+	for source in objects
+		.iter()
+		.filter(|o| o["type"] == "PipeWire:Interface:Node")
+	{
+		let identity = text(props(source), "wine.spatial.stream");
+		if identity.len() != 16
+			|| !identity.bytes().all(|c| c.is_ascii_hexdigit())
+			|| objects
+				.iter()
+				.filter(|o| {
+					o["type"] == "PipeWire:Interface:Node"
+						&& text(props(o), "wine.spatial.stream") == identity
+				})
+				.count() != 1
+		{
+			continue;
+		}
+		let name = text(props(source), "node.name");
+		if objects
+			.iter()
+			.filter(|o| o["type"] == "PipeWire:Interface:Node" && text(props(o), "node.name") == name)
+			.count()
+			!= 1
+		{
+			continue;
+		}
+		let outputs = ports(objects, name, "out");
+		let filter_name = format!("spatial.{identity}");
+		let Some(filter) = node(objects, &filter_name) else {
+			continue;
+		};
+		if props(filter)["spatial.kind"] != "aligned-objects"
+			|| filter["info"]["state"] == "error"
+			|| text(props(filter), "spatial.stream") != identity
+			|| ports(objects, &filter_name, "in").len() != 8
+			|| ports(objects, &filter_name, "out").len() != 2
+			|| outputs.len() != 8
+		{
+			continue;
+		}
+		if !outputs.iter().all(|(output, channel)| {
+			bus_ports.iter().any(|(input, target_channel)| {
+				channel == target_channel && existing.contains(&(*output, *input))
+			})
+		}) {
+			continue;
+		}
+		branches.push(ObjectBranch {
+			source: name.into(),
+			application: application_key(source),
+			filter: filter_name,
+			verified: props(filter)["spatial.verified"] == true,
+			active: props(filter)["spatial.active"] == true,
+		});
+	}
+	branches
+}
+
+fn uses_objects(config: &Config, bus: &str) -> bool {
+	matches!(
+		config.listening.mode(bus),
+		crate::listening::Mode::Automatic | crate::listening::Mode::Objects
+	)
+}
+
+fn replace_branch(config: &Config, bus: &str, branch: &ObjectBranch) -> bool {
+	branch.verified
+		&& (uses_objects(config, bus)
+			|| (config.listening.mode(bus) == crate::listening::Mode::Channels
+				&& config
+					.listening
+					.applications
+					.get(&branch.application)
+					.is_some_and(|s| s.already_binaural)))
+}
+
+// Reproduce each incoming channel connection on the listening branch. Keep
+// the original source-to-capture links entirely outside AMPS's owned link set.
+fn ordinary_listening_branches(
+	objects: &[Value],
+	bus: &str,
+	objects_out: &BTreeSet<u64>,
+	links: &mut Links,
+) {
+	route_listening_inputs(
+		objects,
+		bus,
+		&format!("amps.listen.{bus}.input"),
+		objects_out,
+		links,
+	);
+}
+fn route_listening_inputs(
+	objects: &[Value],
+	bus: &str,
+	target: &str,
+	excluded: &BTreeSet<u64>,
+	links: &mut Links,
+) {
+	let raw: BTreeMap<_, _> = ports(objects, &format!("amps.{bus}.sink"), "in")
+		.into_iter()
+		.collect();
+	let listening = ports(objects, target, "in");
+	for link in objects
+		.iter()
+		.filter(|o| o["type"] == "PipeWire:Interface:Link")
+	{
+		let (Some(output), Some(input)) = (
+			link["info"]["output-port-id"].as_u64(),
+			link["info"]["input-port-id"].as_u64(),
+		) else {
+			continue;
+		};
+		if excluded.contains(&output) {
+			continue;
+		}
+		if let Some(channel) = raw.get(&input) {
+			if let Some((destination, _)) = listening.iter().find(|(_, c)| c == channel) {
+				links.insert((output, *destination));
+			}
+		}
+	}
+}
 fn plan(config: &Config, objects: &[Value]) -> (Links, BTreeMap<String, String>) {
 	let mut links = Links::new();
 	let mut unavailable = BTreeMap::new();
+	let mut replacements: BTreeMap<String, Vec<ObjectBranch>> = BTreeMap::new();
+	let mut dry_buses = BTreeSet::new();
+	wire(objects, "amps.game", "amps.game.stereo.input", &mut links);
+	for bus in ["game", "music"] {
+		let branches = object_branches(objects, bus);
+		// Feed candidates while keeping conventional listening until alignment
+		// has actually succeeded. No handshake-only automatic activation.
+		for branch in &branches {
+			wire(objects, &branch.source, &branch.filter, &mut links);
+		}
+		let selected: Vec<_> = branches
+			.into_iter()
+			.filter(|b| replace_branch(config, bus, b) && listening_available(objects, bus))
+			.collect();
+		let dry = if listening_available(objects, bus) && bypass_available(objects, bus) {
+			binaural_outputs(config, objects, bus)
+		} else {
+			BTreeSet::new()
+		};
+		if selected.is_empty() && dry.is_empty() {
+			wire(
+				objects,
+				&format!("amps.{bus}"),
+				&format!("amps.listen.{bus}.input"),
+				&mut links,
+			);
+		} else {
+			let object_outputs: BTreeSet<_> = selected
+				.iter()
+				.flat_map(|b| ports(objects, &b.source, "out").into_iter().map(|p| p.0))
+				.collect();
+			let excluded = object_outputs.union(&dry).copied().collect();
+			ordinary_listening_branches(objects, bus, &excluded, &mut links);
+			let dry: BTreeSet<_> = dry.difference(&object_outputs).copied().collect();
+			if !dry.is_empty() {
+				let all: BTreeSet<_> = objects
+					.iter()
+					.filter(|o| o["type"] == "PipeWire:Interface:Port")
+					.filter_map(|o| o["id"].as_u64())
+					.collect();
+				route_listening_inputs(
+					objects,
+					bus,
+					&format!("amps.listen.{bus}.dry.input"),
+					&all.difference(&dry).copied().collect(),
+					&mut links,
+				);
+				dry_buses.insert(bus.to_owned());
+			}
+			replacements.insert(bus.into(), selected);
+		}
+	}
 	if let Some(input) = selected(objects, true) {
 		if config.noise_suppression.enabled {
 			let filter = format!("amps.filter.{}", config.noise_suppression.engine);
@@ -322,6 +774,31 @@ fn plan(config: &Config, objects: &[Value]) -> (Links, BTreeMap<String, String>)
 		} else {
 			format!("amps.{}.sink", patch.destination)
 		};
+		let source = if matches!(patch.destination.as_str(), "monitor" | "main_output")
+			&& matches!(patch.source.as_str(), "game" | "music")
+			&& listening_available(objects, &patch.source)
+		{
+			format!("amps.listen.{}", patch.source)
+		} else if patch.source == "game" && ports(objects, &target, "in").len() <= 2 {
+			"amps.game.stereo".into()
+		} else {
+			source
+		};
+		if matches!(patch.destination.as_str(), "monitor" | "main_output") {
+			if dry_buses.contains(&patch.source) {
+				wire(
+					objects,
+					&format!("amps.listen.{}.dry", patch.source),
+					&target,
+					&mut links,
+				);
+			}
+			if let Some(branches) = replacements.get(&patch.source) {
+				for branch in branches {
+					wire(objects, &branch.filter, &target, &mut links);
+				}
+			}
+		}
 		if !wire(objects, &source, &target, &mut links) {
 			unavailable.insert(
 				format!("{}:{}", patch.source, patch.destination),
@@ -338,10 +815,12 @@ struct Backend {
 	spatial_output: String,
 	filter_state: String,
 	routes: String,
+	object_controls: String,
+	recenter_sequence: i32,
 }
 impl Backend {
 	fn apply(&mut self, config: &Config) -> Result<BTreeMap<String, String>> {
-		let objects = dump()?;
+		let mut objects = dump()?;
 		let routes = serde_json::to_string(&config.routes)?;
 		if routes != self.routes {
 			command(
@@ -357,42 +836,105 @@ impl Backend {
 			)?;
 			self.routes = routes;
 		}
-		let output = selected(&objects, false).map(|e| e.id).unwrap_or_default();
 		let spatial_state = format!(
-			"{output}:{:?}",
-			["game", "music"]
-				.map(|bus| node(&objects, &format!("amps.{bus}.sink"))
-					.map(|n| n["info"]["state"].clone()))
+			"{:?}:{:?}:{:?}",
+			config.listening,
+			["game", "music"].map(|bus| (
+				bypass_available(&objects, bus),
+				binaural_outputs(config, &objects, bus)
+			)),
+			["game", "music"].map(|bus| node(&objects, &format!("amps.listen.{bus}.input"))
+				.map(|n| (n["id"].clone(), n["info"]["state"].clone())))
 		);
 		if spatial_state != self.spatial_output {
-			let headphones = output.starts_with("bluez_output.")
-				|| output.contains("blue-yeti")
-				|| output.contains("tx-hifi")
-				|| node(&objects, &output).is_some_and(|n| {
-					matches!(
-						text(props(n), "device.form-factor"),
-						"headphones" | "headset"
-					)
-				});
+			let mut applied = true;
 			for bus in ["game", "music"] {
-				if let Some(node) = node(&objects, &format!("amps.{bus}.sink")) {
-					if props(node)["amps.spatial"] != true {
-						continue;
-					}
-					let wet = if headphones { 1.0 } else { 0.0 };
+				if !listening_available(&objects, bus) {
+					continue;
+				}
+				if let Some(filter) = node(&objects, &format!("amps.listen.{bus}.input")) {
+					let wet = if config.listening.mode(bus) == crate::listening::Mode::Channels
+						&& (binaural_outputs(config, &objects, bus).is_empty()
+							|| bypass_available(&objects, bus))
+					{
+						1.0
+					} else {
+						0.0
+					};
 					let param = json!({"params":["selectL:Gain 1",wet,"selectL:Gain 2",1.0-wet,"selectR:Gain 1",wet,"selectR:Gain 2",1.0-wet]});
-					command(
+					if let Err(error) = command(
 						"pw-cli",
 						&[
 							"set-param",
-							&node["id"].to_string(),
+							&filter["id"].to_string(),
 							"Props",
 							&param.to_string(),
 						],
-					)?;
+					) {
+						tracing::warn!(%error, bus, "Listening control unavailable; using conventional audio");
+						applied = false;
+						// A renderer can disappear between discovery and this write.
+						// Keep the raw engine running and retry the control next pass.
+						objects.retain(|object| {
+							!matches!(text(props(object), "node.name"), name if name == format!("amps.listen.{bus}.input") || name == format!("amps.listen.{bus}"))
+						});
+					}
 				}
 			}
-			self.spatial_output = spatial_state;
+			if applied {
+				self.spatial_output = spatial_state;
+			}
+		}
+		let candidates: Vec<_> = ["game", "music"]
+			.into_iter()
+			.flat_map(|bus| {
+				object_branches(&objects, bus)
+					.into_iter()
+					.map(move |branch| (bus, branch))
+			})
+			.collect();
+		let object_controls = format!(
+			"{:?}:{:?}",
+			config.listening,
+			candidates
+				.iter()
+				.map(|(_, b)| (
+					&b.filter,
+					node(&objects, &b.filter).map(|n| n["id"].clone())
+				))
+				.collect::<Vec<_>>()
+		);
+		if object_controls != self.object_controls {
+			let mut applied = true;
+			for (bus, branch) in candidates {
+				let settings = config
+					.listening
+					.applications
+					.get(&branch.application)
+					.cloned()
+					.unwrap_or_default();
+				let Some(filter) = node(&objects, &branch.filter) else {
+					continue;
+				};
+				let param = json!({"params":["spatial.tracking", settings.tracking && uses_objects(config, bus),
+					"spatial.head-relative", settings.head_relative, "spatial.bypass", settings.already_binaural || !uses_objects(config, bus)]});
+				if let Err(error) = command(
+					"pw-cli",
+					&[
+						"set-param",
+						&filter["id"].to_string(),
+						"Props",
+						&param.to_string(),
+					],
+				) {
+					tracing::warn!(%error, "Object listening control unavailable; using conventional audio");
+					applied = false;
+					objects.retain(|o| text(props(o), "node.name") != branch.filter);
+				}
+			}
+			if applied {
+				self.object_controls = object_controls;
+			}
 		}
 		let filter_name = format!("amps.filter.{}.input", config.noise_suppression.engine);
 		if config.noise_suppression.enabled {
@@ -459,6 +1001,33 @@ impl Backend {
 }
 impl control::Backend for Backend {
 	type Staged = (Config, Config);
+	fn recenter(&mut self, application: &str) -> Result<()> {
+		let objects = dump()?;
+		let filters: Vec<_> = ["game", "music"]
+			.into_iter()
+			.flat_map(|bus| object_branches(&objects, bus))
+			.filter(|b| b.application == application)
+			.filter_map(|b| node(&objects, &b.filter))
+			.filter(|n| props(n)["spatial.tracking.state"] == "active")
+			.collect();
+		if filters.is_empty() {
+			bail!("This application has no active tracked listening stream");
+		}
+		self.recenter_sequence = self.recenter_sequence.checked_add(1).unwrap_or(1);
+		let param = json!({"params":["spatial.recenter",self.recenter_sequence]});
+		for filter in filters {
+			command(
+				"pw-cli",
+				&[
+					"set-param",
+					&filter["id"].to_string(),
+					"Props",
+					&param.to_string(),
+				],
+			)?;
+		}
+		Ok(())
+	}
 	fn stage(&mut self, previous: &Config, next: &Config) -> Result<Self::Staged> {
 		if next.noise_suppression.enabled
 			&& node(
@@ -493,19 +1062,29 @@ pub fn run(config: Config, path: PathBuf, stop: Arc<AtomicBool>) -> Result<()> {
 		bail!("AMPS nodes already exist; stop the other engine first");
 	}
 	let mut children: Vec<Process> = Vec::new();
+	let mut listening_workers = Vec::new();
 	let spatial: Value = match std::env::var("AMPS_SPATIAL_FILTERS") {
 		Ok(file) => serde_json::from_slice(&std::fs::read(file)?)?,
 		Err(_) => json!({}),
 	};
 	for (id, name) in BUSES {
+		children.push(bus(id, name)?);
 		if let Some(args) = spatial.get(id) {
 			let mut args = args.clone();
 			for (side, node_name, class) in [
-				("capture.props", format!("amps.{id}.sink"), "Audio/Sink"),
-				("playback.props", format!("amps.{id}"), "Audio/Source"),
+				(
+					"capture.props",
+					format!("amps.listen.{id}.input"),
+					"Stream/Input/Audio",
+				),
+				(
+					"playback.props",
+					format!("amps.listen.{id}"),
+					"Stream/Output/Audio",
+				),
 			] {
 				args[side]["node.name"] = node_name.into();
-				args[side]["node.description"] = format!("AMPS {name}").into();
+				args[side]["node.description"] = format!("AMPS {name} Listening").into();
 				args[side]["media.class"] = class.into();
 				args[side]["node.autoconnect"] = false.into();
 				args[side]["node.virtual"] = true.into();
@@ -519,18 +1098,41 @@ pub fn run(config: Config, path: PathBuf, stop: Arc<AtomicBool>) -> Result<()> {
 			client["context.modules"][4]["args"] = args;
 			let file = path.with_file_name(format!("pipewire-{id}.conf"));
 			control::atomic_write(&file, &serde_json::to_vec(&client)?)?;
-			children.push(Process(
-				Command::new("pipewire")
-					.arg("-c")
-					.arg(file)
-					.stdin(Stdio::null())
-					.stdout(Stdio::null())
-					.spawn()?,
-			));
-		} else {
-			children.push(bus(id, name)?);
+			let mut worker = ListeningWorker {
+				process: None,
+				config: file,
+				retry_at: Instant::now(),
+			};
+			worker.poll();
+			listening_workers.push(worker);
+			let mut dry = downmix_config();
+			dry["context.modules"][4]["args"]["capture.props"]["node.name"] =
+				format!("amps.listen.{id}.dry.input").into();
+			dry["context.modules"][4]["args"]["playback.props"]["node.name"] =
+				format!("amps.listen.{id}.dry").into();
+			dry["context.modules"][4]["args"]["node.description"] =
+				format!("AMPS {name} Listening Bypass").into();
+			let file = path.with_file_name(format!("pipewire-{id}-bypass.conf"));
+			control::atomic_write(&file, &serde_json::to_vec(&dry)?)?;
+			let mut worker = ListeningWorker {
+				process: None,
+				config: file,
+				retry_at: Instant::now(),
+			};
+			worker.poll();
+			listening_workers.push(worker);
 		}
 	}
+	let downmix_file = path.with_file_name("pipewire-game-downmix.conf");
+	control::atomic_write(&downmix_file, &serde_json::to_vec(&downmix_config())?)?;
+	children.push(Process(
+		Command::new("pipewire")
+			.arg("-c")
+			.arg(downmix_file)
+			.stdin(Stdio::null())
+			.stdout(Stdio::null())
+			.spawn()?,
+	));
 	for (engine, variable) in [
 		("deepfilternet3", "AMPS_DEEPFILTER_PLUGIN"),
 		("nvidia_afx", "AMPS_NVIDIA_PLUGIN"),
@@ -556,6 +1158,7 @@ pub fn run(config: Config, path: PathBuf, stop: Arc<AtomicBool>) -> Result<()> {
 		if BUSES
 			.iter()
 			.all(|(id, _)| !ports(&objects, &format!("amps.{id}"), "out").is_empty())
+			&& !ports(&objects, "amps.game.stereo", "out").is_empty()
 			&& !ports(&objects, "amps.filter.nvidia_afx.input", "in").is_empty()
 			&& !ports(&objects, "amps.filter.deepfilternet3.input", "in").is_empty()
 		{
@@ -570,6 +1173,8 @@ pub fn run(config: Config, path: PathBuf, stop: Arc<AtomicBool>) -> Result<()> {
 	let mut initial = config.clone();
 	initial.noise_suppression.attenuation_limit_db = -1.0;
 	let mut backend = Backend {
+		recenter_sequence: 0,
+		object_controls: String::new(),
 		links: Links::new(),
 		config: initial,
 		spatial_output: "uninitialized".into(),
@@ -578,9 +1183,13 @@ pub fn run(config: Config, path: PathBuf, stop: Arc<AtomicBool>) -> Result<()> {
 	};
 	let mut server = control::Server::new(&path, config.clone())?;
 	server.status.unavailable_routes = backend.apply(&config)?;
+	server.status.listening_state = listening_states(&config, &dump()?);
 	server.ready()?;
 	let result = (|| -> Result<()> {
 		while !stop.load(Ordering::Acquire) {
+			for worker in &mut listening_workers {
+				worker.poll();
+			}
 			for child in &mut children {
 				if let Some(status) = child.0.try_wait()? {
 					bail!("PipeWire audio worker exited: {status}");
@@ -591,6 +1200,7 @@ pub fn run(config: Config, path: PathBuf, stop: Arc<AtomicBool>) -> Result<()> {
 			}
 			server.status.unavailable_routes = backend.apply(server.config())?;
 			let objects = dump()?;
+			server.status.listening_state = listening_states(server.config(), &objects);
 			server.status.input_name = selected(&objects, true).map(|e| e.name).unwrap_or_default();
 			server.status.output_name = selected(&objects, false)
 				.map(|e| e.name)
@@ -601,6 +1211,7 @@ pub fn run(config: Config, path: PathBuf, stop: Arc<AtomicBool>) -> Result<()> {
 		Ok(())
 	})();
 	let _ = control::mark_offline(&path);
+	drop(listening_workers);
 	drop(children);
 	result
 }
@@ -821,6 +1432,66 @@ pub fn meter_snapshot(config: &Config) -> Result<Vec<MeterReading>> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	fn fixture_node(graph: &mut Vec<Value>, id: u64, name: &str, input: bool, channels: &[&str]) {
+		graph.push(json!({"id":id,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"node.name":name}}}));
+		for (index, channel) in channels.iter().enumerate() {
+			graph.push(json!({"id":id*100+index as u64,"type":"PipeWire:Interface:Port","info":{"props":{"node.id":id,"audio.channel":channel,"port.direction":if input {"in"} else {"out"}}}}));
+		}
+	}
+	#[test]
+	fn wine_games_do_not_share_the_loader_application_key() {
+		let first = json!({"info":{"props":{"application.process.binary":"wine-preloader", "application.name":"GameOne.exe"}}});
+		let second = json!({"info":{"props":{"application.process.binary":"wine-preloader", "application.name":"GameTwo.exe"}}});
+		assert_eq!(application_key(&first), "wine:GameOne.exe");
+		assert_ne!(application_key(&first), application_key(&second));
+		let native = json!({"info":{"props":{"application.process.binary":"player", "application.name":"GameOne.exe"}}});
+		assert_eq!(application_key(&native), "player");
+	}
+	#[test]
+	fn object_replacement_keeps_other_sources_and_capture_routes() {
+		let mut graph = Vec::new();
+		let channels = ["FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR"];
+		fixture_node(&mut graph, 1, "amps.game.sink", true, &channels);
+		fixture_node(&mut graph, 2, "game-one", false, &channels);
+		fixture_node(&mut graph, 3, "game-two", false, &channels[..2]);
+		fixture_node(&mut graph, 4, "amps.listen.game.input", true, &channels);
+		fixture_node(&mut graph, 5, "spatial.0000000000001234", true, &channels);
+		graph.push(json!({"id":600,"type":"PipeWire:Interface:Port","info":{"props":{"node.id":5,"audio.channel":"FL","port.direction":"out"}}}));
+		graph.push(json!({"id":601,"type":"PipeWire:Interface:Port","info":{"props":{"node.id":5,"audio.channel":"FR","port.direction":"out"}}}));
+		for object in &mut graph {
+			if object["id"] == 2 {
+				object["info"]["props"]["wine.spatial.stream"] = "0000000000001234".into();
+			}
+			if object["id"] == 5 {
+				object["info"]["props"]["spatial.stream"] = "0000000000001234".into();
+				object["info"]["props"]["spatial.kind"] = "aligned-objects".into();
+				object["info"]["props"]["spatial.verified"] = true.into();
+			}
+		}
+		for channel in 0..8 {
+			graph.push(json!({"type":"PipeWire:Interface:Link","info":{"output-port-id":200+channel,"input-port-id":100+channel}}));
+		}
+		for channel in 0..2 {
+			graph.push(json!({"type":"PipeWire:Interface:Link","info":{"output-port-id":300+channel,"input-port-id":100+channel}}));
+		}
+		let original = graph.clone();
+		let branches = object_branches(&graph, "game");
+		assert_eq!(branches.len(), 1);
+		assert!(branches[0].verified);
+		let excluded = ports(&graph, &branches[0].source, "out")
+			.into_iter()
+			.map(|p| p.0)
+			.collect();
+		let mut links = Links::new();
+		ordinary_listening_branches(&graph, "game", &excluded, &mut links);
+		assert_eq!(links, BTreeSet::from([(300, 400), (301, 401)]));
+		assert_eq!(graph, original);
+		// A second stream claiming the same generation must never be replaced.
+		fixture_node(&mut graph, 7, "another-stream", false, &channels);
+		graph.iter_mut().find(|o| o["id"] == 7).unwrap()["info"]["props"]["wine.spatial.stream"] =
+			"0000000000001234".into();
+		assert!(object_branches(&graph, "game").is_empty());
+	}
 	#[test]
 	fn filter_does_not_autoconnect_or_create_a_server() {
 		let filter = filter_config("/test/deepfilter.so", "deepfilternet3");

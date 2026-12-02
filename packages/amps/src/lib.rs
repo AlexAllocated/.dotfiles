@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod control;
 pub mod devices;
+pub mod listening;
 pub mod phone;
 pub mod topology;
 
@@ -34,6 +35,8 @@ pub const MAX_SUPPRESSION_ATTENUATION_DB: f32 = 40.0;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Config {
+	#[serde(default)]
+	pub listening: listening::Controls,
 	pub cables: CableConfig,
 	#[serde(default)]
 	pub devices: Vec<devices::Binding>,
@@ -209,6 +212,7 @@ pub(crate) enum SuppressionTransition {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 struct RuntimeControls {
+	listening: Option<listening::Controls>,
 	schema_version: u32,
 	revision: u64,
 	noise_suppression: Option<NoiseSuppressionControls>,
@@ -219,6 +223,7 @@ struct RuntimeControls {
 impl Default for RuntimeControls {
 	fn default() -> Self {
 		Self {
+			listening: None,
 			schema_version: 1,
 			revision: 0,
 			noise_suppression: None,
@@ -345,6 +350,9 @@ impl Config {
 			})?;
 			control::check_controls_schema(controls.schema_version)?;
 			legacy_graph = controls.schema_version == 1;
+			if let Some(listening) = controls.listening {
+				config.listening = listening;
+			}
 			if let Some(devices) = controls.devices {
 				config.devices = devices;
 			}
@@ -721,7 +729,7 @@ pub fn save_suppression_controls(
 pub fn save_patch_connections(config_path: &Path, connections: Vec<PatchConnection>) -> Result<()> {
 	let mut controls = load_runtime_controls(config_path)?;
 	validate_device_connections(&connections, controls.devices.as_deref().unwrap_or(&[]))?;
-	controls.schema_version = 2;
+	controls.schema_version = 3;
 	controls.patchbay = Some(PatchbayControls { connections });
 	write_runtime_controls(config_path, &controls)
 }
@@ -742,6 +750,7 @@ fn load_runtime_controls(config_path: &Path) -> Result<RuntimeControls> {
 fn write_runtime_controls(config_path: &Path, controls: &RuntimeControls) -> Result<()> {
 	let _offline_guard = control::EngineLock::acquire(config_path)
 		.context("AMPS is running; use the revisioned control command instead")?;
+	control::backup_legacy_controls(config_path, &load_runtime_controls(config_path)?)?;
 	let controls_path = runtime_controls_path(config_path);
 	if let Some(parent) = controls_path.parent() {
 		fs::create_dir_all(parent).with_context(|| {

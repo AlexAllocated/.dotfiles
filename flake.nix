@@ -364,6 +364,12 @@
           };
         }
         // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+          spatial-audio = import ./packages/spatial-audio { inherit pkgs; };
+          wine-spatial = import ./packages/spatial-audio/wine { inherit pkgs; };
+          spatial-windows-tests = import ./packages/spatial-audio/wine/tests.nix { inherit pkgs; };
+          spatial-windows-reference = import ./packages/spatial-audio/wine/reference-bundle.nix {
+            inherit pkgs;
+          };
           chev-installer-iso = self.nixosConfigurations.chev-installer.config.system.build.isoImage;
           tracer-rescue-iso = self.nixosConfigurations.tracer-rescue.config.system.build.isoImage;
           tracer-remote-rescue-iso =

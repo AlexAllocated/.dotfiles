@@ -8,6 +8,7 @@ let
   cfg = config.dotfiles.amps;
   account = config.users.users.${cfg.user};
   packages = import ../../packages/amps { inherit pkgs lib; };
+  objectAudio = import ../../packages/spatial-audio { inherit pkgs; };
   nvidia = pkgs.callPackage ../../packages/amps/nvidia-linux.nix { };
   filters = import ../../packages/amps/pipewire-spatial.nix { inherit pkgs; };
   spatial = pkgs.writeText "amps-spatial.json" (
@@ -38,6 +39,7 @@ in
 {
   options.dotfiles.amps = {
     enable = lib.mkEnableOption "AMPS system audio engine and desktop controls";
+    spatialObjects = lib.mkEnableOption "the optional Wine object-audio listening receiver";
     user = lib.mkOption { type = lib.types.str; };
   };
   config = lib.mkIf cfg.enable {
@@ -140,6 +142,21 @@ in
         ExecStart = "${ui}/bin/amps-ui --tray";
         Restart = "on-failure";
         RestartSec = 5;
+      };
+    };
+    systemd.user.services.amps-spatial = lib.mkIf cfg.spatialObjects {
+      description = "AMPS object audio listening receiver";
+      wantedBy = [ "graphical-session.target" ];
+      partOf = [ "graphical-session.target" ];
+      requires = [ "pipewire.service" ];
+      after = [ "pipewire.service" ];
+      serviceConfig = {
+        ExecStart = "${objectAudio}/bin/spatial-host %t/amps-spatial/scene.sock --aligned";
+        RuntimeDirectory = "amps-spatial";
+        RuntimeDirectoryMode = "0700";
+        Restart = "on-failure";
+        RestartSec = 2;
+        UMask = "0077";
       };
     };
   };

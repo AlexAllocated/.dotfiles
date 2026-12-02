@@ -1,0 +1,32 @@
+--- a/dlls/mmdevapi/spatialaudio.c
++++ b/dlls/mmdevapi/spatialaudio.c
+@@ -658,6 +658,11 @@
+     else hr = IAudioClient_Reset(This->client);
+     if (SUCCEEDED(hr)) {
+         sp_reset(This->renderer);
++        if (This->export_handle)
++        {
++            struct spatial_reset_params params = {This->export_handle, This->export_frame};
++            WINE_UNIX_CALL(spatial_reset, &params);
++        }
+         LIST_FOR_EACH_ENTRY(obj, &This->objects, SpatialAudioObjectImpl, entry) {
+             obj->active = FALSE;
+             obj->invalidated = TRUE;
+@@ -741,7 +746,7 @@
+                 memcpy(record->samples, objects[i].samples, record->frames * sizeof(float));
+             }
+             WINE_UNIX_CALL(spatial_publish, &params);
+-            if (params.result != 1) This->export_active = FALSE;
++            if (params.result < 0) This->export_active = FALSE;
+             This->export_frame += This->update_frames;
+         }
+         if (sp_render(This->renderer, objects, count, This->update_frames, 0,
+--- a/dlls/mmdevapi/Makefile.in
++++ b/dlls/mmdevapi/Makefile.in
+@@ -13,5 +13,6 @@
+ 	session.c \
+ 	spatial_render.c \
+ 	spatial_transport.c \
++	spatial_export.c \
+ 	spatial_unix.c \
+ 	spatialaudio.c

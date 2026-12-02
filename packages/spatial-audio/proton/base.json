@@ -1,0 +1,10 @@
+{
+  "repository": "https://github.com/ValveSoftware/Proton",
+  "revision": "5b89db940e0ebe3a137a6009a3589232fe084c09",
+  "wine_revision": "dc26e61847081a1b5cb0733dc30feba6ee575482",
+  "sdk": "registry.gitlab.steamos.cloud/proton/steamrt4/sdk/x86_64@sha256:97526b794ce1a9bed5f891084462260b3a02399569f7438a3a57b5a253001db9",
+  "build_name": "AMPS-Spatial-11",
+  "upstream_backports": [
+    "e237972495de7a70aef6587f332236292d69fa22"
+  ]
+}

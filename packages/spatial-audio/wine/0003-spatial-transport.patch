@@ -1,0 +1,224 @@
+--- a/dlls/mmdevapi/Makefile.in
++++ b/dlls/mmdevapi/Makefile.in
+@@ -1,4 +1,5 @@
+ MODULE    = mmdevapi.dll
++UNIXLIB   = mmdevapi.so
+ IMPORTS   = ole32 oleaut32 user32 advapi32 version
+ DELAYIMPORTS = winmm
+ 
+@@ -11,4 +12,6 @@
+ 	mmdevapi_classes.idl \
+ 	session.c \
+ 	spatial_render.c \
++	spatial_transport.c \
++	spatial_unix.c \
+ 	spatialaudio.c
+--- a/dlls/mmdevapi/main.c
++++ b/dlls/mmdevapi/main.c
+@@ -201,6 +201,7 @@
+     switch (fdwReason)
+     {
+         case DLL_PROCESS_ATTACH:
++            __wine_init_unix_call();
+             DisableThreadLibraryCalls(hinstDLL);
+             break;
+         case DLL_PROCESS_DETACH:
+--- a/dlls/mmdevapi/client.c
++++ b/dlls/mmdevapi/client.c
+@@ -62,6 +62,12 @@
+ static inline struct audio_client *impl_from_IAudioClient3(IAudioClient3 *iface)
+ {
+     return CONTAINING_RECORD(iface, struct audio_client, IAudioClient3_iface);
++}
++
++void audio_client_set_spatial_id(IAudioClient *iface, UINT64 id)
++{
++    struct audio_client *client = impl_from_IAudioClient3((IAudioClient3 *)iface);
++    client->spatial_id = id;
+ }
+ 
+ static inline struct audio_client *impl_from_IAudioClock(IAudioClock *iface)
+@@ -495,6 +501,7 @@
+     params.fmt           = fmt;
+     params.channel_count = &channel_count;
+     params.stream        = &stream;
++    params.spatial_id    = client->spatial_id;
+ 
+     wine_unix_call(create_stream, &params);
+ 
+--- a/dlls/mmdevapi/mmdevapi_private.h
++++ b/dlls/mmdevapi/mmdevapi_private.h
+@@ -74,6 +74,7 @@
+     float *vols;
+     UINT32 channel_count;
+     stream_handle stream;
++    UINT64 spatial_id;
+ 
+     struct audio_session *session;
+     struct audio_session_wrapper *session_wrapper;
+@@ -139,3 +140,5 @@
+ 
+ extern void sessions_lock(void);
+ extern void sessions_unlock(void);
++
++extern void audio_client_set_spatial_id(IAudioClient *client, UINT64 id);
+--- a/dlls/mmdevapi/unixlib.h
++++ b/dlls/mmdevapi/unixlib.h
+@@ -78,6 +78,7 @@
+     HRESULT result;
+     UINT32 *channel_count;
+     stream_handle *stream;
++    UINT64 spatial_id;
+ };
+ 
+ struct release_stream_params
+--- a/dlls/mmdevapi/spatialaudio.c
++++ b/dlls/mmdevapi/spatialaudio.c
+@@ -38,6 +38,7 @@
+ #include "mmdevapi_private.h"
+ #include <math.h>
+ #include "spatial.h"
++#include "spatial_unix.h"
+ 
+ #define SPATIAL_OBJECT_LIMIT 16
+ #define SPATIAL_STATIC_MASK 0x3fffe
+@@ -119,6 +120,9 @@
+ 
+     UINT32 period_frames, update_frames, buffer_frames;
+     struct sp_renderer *renderer;
++    struct sp_packet *scene;
++    UINT64 export_handle, export_frame;
++    BOOL export_active;
+     UINT64 next_object_id;
+     float conventional[SP_MAX_FRAMES * 8];
+     float headphones[SP_MAX_FRAMES * 2];
+@@ -392,6 +396,11 @@
+         CloseHandle(This->params.EventHandle);
+         DeleteCriticalSection(&This->lock);
+         ISpatialAudioClient2_Release(&This->sa_client->ISpatialAudioClient2_iface);
++        if (This->export_handle) {
++            struct spatial_close_params params = {This->export_handle};
++            WINE_UNIX_CALL(spatial_close, &params);
++        }
++        free(This->scene);
+         sp_destroy(This->renderer);
+         free(This);
+     }
+@@ -524,7 +533,26 @@
+             }
+             if ((obj->started && !obj->touched) || obj->end_frames != ~0u) obj->active = FALSE;
+         }
+-        if (sp_render(This->renderer, objects, count, This->update_frames, 0,
++        if (This->export_active) {
++        struct spatial_publish_params params = {This->export_handle, (UINT_PTR)This->scene};
++        UINT32 i;
++        This->scene->frame = This->export_frame;
++        This->scene->frames = This->update_frames;
++        This->scene->count = count;
++        for (i = 0; i < count; ++i) {
++            struct sp_record *record = &This->scene->objects[i];
++            record->id = objects[i].id;
++            record->frames = objects[i].frames;
++            record->bed = objects[i].bed;
++            record->gain = objects[i].gain;
++            memcpy(record->position, objects[i].position, sizeof(record->position));
++            memcpy(record->samples, objects[i].samples, record->frames * sizeof(float));
++        }
++        WINE_UNIX_CALL(spatial_publish, &params);
++        if (params.result != 1) This->export_active = FALSE;
++        This->export_frame += This->update_frames;
++    }
++    if (sp_render(This->renderer, objects, count, This->update_frames, 0,
+                       This->conventional, This->headphones)) hr = E_FAIL;
+         else memcpy(This->buf, This->stream_fmtex.Format.nChannels == 8 ? This->conventional : This->headphones,
+                     This->update_frames * This->stream_fmtex.Format.nBlockAlign);
+@@ -778,6 +806,23 @@
+     stream->stream_fmtex.Samples.wValidBitsPerSample = stream->stream_fmtex.Format.wBitsPerSample;
+     stream->stream_fmtex.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+ 
++    if (__wine_unixlib_handle) {
++        struct spatial_open_params params = {0};
++        WINE_UNIX_CALL(spatial_open, &params);
++        if (params.handle) {
++            stream->scene = calloc(1, sizeof(*stream->scene));
++            if (stream->scene) {
++                stream->export_handle = params.handle;
++                stream->scene->generation = params.generation;
++                stream->export_active = TRUE;
++                audio_client_set_spatial_id(stream->client, params.generation);
++            } else {
++                struct spatial_close_params close_params = {params.handle};
++                WINE_UNIX_CALL(spatial_close, &close_params);
++            }
++        }
++    }
++
+     hr = IAudioClient_Initialize(stream->client, AUDCLNT_SHAREMODE_SHARED,
+             AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_NOPERSIST | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+             period, 0, &stream->stream_fmtex.Format, NULL);
+@@ -913,6 +958,11 @@
+ 
+         hr = activate_stream(obj);
+         if(FAILED(hr)){
++            if (obj->export_handle) {
++                struct spatial_close_params params = {obj->export_handle};
++                WINE_UNIX_CALL(spatial_close, &params);
++            }
++            free(obj->scene);
+             if(obj->params.NotifyObject)
+                 ISpatialAudioObjectRenderStreamNotify_Release(obj->params.NotifyObject);
+             DeleteCriticalSection(&obj->lock);
+--- a/dlls/winepulse.drv/pulse.c
++++ b/dlls/winepulse.drv/pulse.c
+@@ -1057,7 +1057,7 @@
+     return S_OK;
+ }
+ 
+-static HRESULT pulse_stream_connect(struct pulse_stream *stream, const char *pulse_name, UINT32 period_bytes)
++static HRESULT pulse_stream_connect(struct pulse_stream *stream, const char *pulse_name, UINT32 period_bytes, UINT64 spatial_id)
+ {
+     pa_stream_flags_t flags = PA_STREAM_START_CORKED | PA_STREAM_START_UNMUTED | PA_STREAM_ADJUST_LATENCY;
+     int ret;
+@@ -1067,7 +1067,14 @@
+ 
+     ret = InterlockedIncrement(&number);
+     sprintf(buffer, "audio stream #%i", ret);
+-    stream->stream = pa_stream_new(pulse_ctx, buffer, &stream->ss, &stream->map);
++    if (spatial_id) {
++        pa_proplist *props = pa_proplist_new();
++        char identity[17];
++        snprintf(identity, sizeof(identity), "%016llx", (unsigned long long)spatial_id);
++        pa_proplist_sets(props, "wine.spatial.stream", identity);
++        stream->stream = pa_stream_new_with_proplist(pulse_ctx, buffer, &stream->ss, &stream->map, props);
++        pa_proplist_free(props);
++    } else stream->stream = pa_stream_new(pulse_ctx, buffer, &stream->ss, &stream->map);
+ 
+     if (!stream->stream) {
+         WARN("pa_stream_new returned error %i\n", pa_context_errno(pulse_ctx));
+@@ -1195,7 +1202,7 @@
+ 
+     stream->share = params->share;
+     stream->flags = params->flags;
+-    hr = pulse_stream_connect(stream, params->device, stream->period_bytes);
++    hr = pulse_stream_connect(stream, params->device, stream->period_bytes, params->spatial_id);
+     if (SUCCEEDED(hr)) {
+         UINT32 unalign;
+         const pa_buffer_attr *attr = pa_stream_get_buffer_attr(stream->stream);
+@@ -2625,6 +2632,7 @@
+         HRESULT result;
+         PTR32 channel_count;
+         PTR32 stream;
++        UINT64 spatial_id;
+     } *params32 = args;
+     struct create_stream_params params =
+     {
+@@ -2637,7 +2645,8 @@
+         .period = params32->period,
+         .fmt = ULongToPtr(params32->fmt),
+         .channel_count = ULongToPtr(params32->channel_count),
+-        .stream = ULongToPtr(params32->stream)
++        .stream = ULongToPtr(params32->stream),
++        .spatial_id = params32->spatial_id
+     };
+     pulse_create_stream(&params);
+     params32->result = params.result;

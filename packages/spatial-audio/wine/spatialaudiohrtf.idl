@@ -1,0 +1,124 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later
+ * Public Windows spatial HRTF ABI. Structure packing follows the Windows SDK.
+ */
+import "spatialaudioclient.idl";
+
+typedef [v1_enum] enum SpatialAudioHrtfDirectivityType
+{
+    SpatialAudioHrtfDirectivity_OmniDirectional = 0,
+    SpatialAudioHrtfDirectivity_Cardioid = 1,
+    SpatialAudioHrtfDirectivity_Cone = 2,
+} SpatialAudioHrtfDirectivityType;
+
+typedef [v1_enum] enum SpatialAudioHrtfEnvironmentType
+{
+    SpatialAudioHrtfEnvironment_Small = 0,
+    SpatialAudioHrtfEnvironment_Medium = 1,
+    SpatialAudioHrtfEnvironment_Large = 2,
+    SpatialAudioHrtfEnvironment_Outdoors = 3,
+    SpatialAudioHrtfEnvironment_Average = 4,
+} SpatialAudioHrtfEnvironmentType;
+
+typedef [v1_enum] enum SpatialAudioHrtfDistanceDecayType
+{
+    SpatialAudioHrtfDistanceDecay_NaturalDecay = 0,
+    SpatialAudioHrtfDistanceDecay_CustomDecay = 1,
+} SpatialAudioHrtfDistanceDecayType;
+
+cpp_quote("#pragma pack(push, 1)")
+typedef struct SpatialAudioHrtfDirectivity
+{
+    SpatialAudioHrtfDirectivityType Type;
+    float Scaling;
+} SpatialAudioHrtfDirectivity;
+
+typedef struct SpatialAudioHrtfDirectivityCardioid
+{
+    SpatialAudioHrtfDirectivity directivity;
+    float Order;
+} SpatialAudioHrtfDirectivityCardioid;
+
+typedef struct SpatialAudioHrtfDirectivityCone
+{
+    SpatialAudioHrtfDirectivity directivity;
+    float InnerAngle;
+    float OuterAngle;
+} SpatialAudioHrtfDirectivityCone;
+
+typedef union SpatialAudioHrtfDirectivityUnion
+{
+    SpatialAudioHrtfDirectivityCone Cone;
+    SpatialAudioHrtfDirectivityCardioid Cardiod;
+    SpatialAudioHrtfDirectivity Omni;
+} SpatialAudioHrtfDirectivityUnion;
+
+typedef struct SpatialAudioHrtfDistanceDecay
+{
+    SpatialAudioHrtfDistanceDecayType Type;
+    float MaxGain;
+    float MinGain;
+    float UnityGainDistance;
+    float CutoffDistance;
+} SpatialAudioHrtfDistanceDecay;
+
+typedef float SpatialAudioHrtfOrientation[9];
+
+typedef struct SpatialAudioHrtfActivationParams
+{
+    const WAVEFORMATEX *ObjectFormat;
+    AudioObjectType StaticObjectTypeMask;
+    UINT32 MinDynamicObjectCount;
+    UINT32 MaxDynamicObjectCount;
+    AUDIO_STREAM_CATEGORY Category;
+    HANDLE EventHandle;
+    ISpatialAudioObjectRenderStreamNotify *NotifyObject;
+    SpatialAudioHrtfDistanceDecay *DistanceDecay;
+    SpatialAudioHrtfDirectivityUnion *Directivity;
+    SpatialAudioHrtfEnvironmentType *Environment;
+    SpatialAudioHrtfOrientation *Orientation;
+} SpatialAudioHrtfActivationParams;
+
+typedef struct SpatialAudioHrtfActivationParams2
+{
+    const WAVEFORMATEX *ObjectFormat;
+    AudioObjectType StaticObjectTypeMask;
+    UINT32 MinDynamicObjectCount;
+    UINT32 MaxDynamicObjectCount;
+    AUDIO_STREAM_CATEGORY Category;
+    HANDLE EventHandle;
+    ISpatialAudioObjectRenderStreamNotify *NotifyObject;
+    SpatialAudioHrtfDistanceDecay *DistanceDecay;
+    SpatialAudioHrtfDirectivityUnion *Directivity;
+    SpatialAudioHrtfEnvironmentType *Environment;
+    SpatialAudioHrtfOrientation *Orientation;
+    SPATIAL_AUDIO_STREAM_OPTIONS Options;
+} SpatialAudioHrtfActivationParams2;
+cpp_quote("#pragma pack(pop)")
+
+[
+    object,
+    uuid(d7436ade-1978-4e14-aba0-555bd8eb83b4),
+    pointer_default(unique),
+    local
+]
+interface ISpatialAudioObjectForHrtf : ISpatialAudioObjectBase
+{
+    HRESULT SetPosition([in] float x, [in] float y, [in] float z);
+    HRESULT SetGain([in] float gain);
+    HRESULT SetOrientation([in] const SpatialAudioHrtfOrientation *orientation);
+    HRESULT SetEnvironment([in] SpatialAudioHrtfEnvironmentType environment);
+    HRESULT SetDistanceDecay([in] SpatialAudioHrtfDistanceDecay *distanceDecay);
+    HRESULT SetDirectivity([in] SpatialAudioHrtfDirectivityUnion *directivity);
+}
+
+[
+    object,
+    uuid(e08deef9-5363-406e-9fdc-080ee247bbe0),
+    pointer_default(unique),
+    local
+]
+interface ISpatialAudioObjectRenderStreamForHrtf : ISpatialAudioObjectRenderStreamBase
+{
+    HRESULT ActivateSpatialAudioObjectForHrtf([in] AudioObjectType type,
+        [out] ISpatialAudioObjectForHrtf **audioObject);
+}

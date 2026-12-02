@@ -1,0 +1,36 @@
+{
+	"status": "isolated feasibility proof passed; production bridge not integrated",
+	"wine_source_revision": "dc26e61847081a1b5cb0733dc30feba6ee575482",
+	"unmodified_runtime_dynamic_capacity": 0,
+	"proof_dynamic_capacity": 16,
+	"wine_11_client_result": "PASS frames=288000 audio_seconds=6.000000 wall_seconds=6.000592",
+	"proton_experimental_client_result": "PASS frames=288000 audio_seconds=6.000000 wall_seconds=6.000321",
+	"capture_check": {
+		"pass": true,
+		"frames": 288960,
+		"energy": {
+			"left": [4.561269355464178, 0.30229109128041076],
+			"right": [0.3023164033844776, 4.561249161335474],
+			"above": [0.9798927747946602, 0.9798877903612806],
+			"behind": [0.9601505253121446, 0.9601149067926078],
+			"mute": [0.0, 0.0],
+			"bed": [1.4408256045416241, 1.4555129312537591]
+		}
+	},
+	"native_release_test": [
+		"PASS impulse direction, block continuity, finite output, FIR decay, partial end, gain.",
+		"16 moving voices: 3.169 ms CPU per 10 ms block (559 taps)."
+	],
+	"native_sanitizers": "AddressSanitizer and UndefinedBehaviorSanitizer passed; sanitizer timings excluded",
+	"clean_directory_reproduction": true,
+	"repeat_reproduction": true,
+	"source_sha256": {
+		"wine-spatial.patch": "f8d541a73ed79faa1a75ac781a1003a8390fe246b1b20d27ada498dc82b138d8",
+		"renderer.h": "a7815e848c6c86a6d152adae24a96bc7756786eef859db4fa1441ee374c85d24",
+		"generate_hrtf.py": "991c5e2b1ae14fab8461fbf90378bf775839b268e288fe6db2ea7d3dac09839f",
+		"client.c": "eb35d22708d315b8955608aec2c75d8f520ac41f6dbec8d82752d7e326400343",
+		"test_renderer.c": "afa515938ae97c416aa1ec031b82b4a00e16fd46eb423cf8f2794c4787da5ed6",
+		"check_capture.py": "4059d840584c99554609ead5955717881abb4258da07806573e289468503d33b",
+		"build.py": "6869623b6d7a9e19072a18146b3a3f8e5f63aa87d5e7981d69b52a443dc99048"
+	}
+}

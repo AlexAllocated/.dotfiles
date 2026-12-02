@@ -1,0 +1,33 @@
+{
+	"game": "Cyberpunk 2077",
+	"observed_phase": "bounded startup invocation with -benchmark argument; no verified gameplay or benchmark completion",
+	"runtime": "installed Proton Experimental 11.0-20260910b, direct wine invocation in copied prefix",
+	"counts": {
+		"AMPS capacity": 1,
+		"StaticObjectTypeMask": 1,
+		"MinDynamicObjectCount": 1,
+		"AMPS activate": 12,
+		"AMPS begin": 4968
+	},
+	"events": [
+		"0164:trace:mmdevapi:SAC_GetMaxDynamicObjectCount AMPS capacity=16",
+		"0164:trace:mmdevapi:SAC_ActivateSpatialAudioStream StaticObjectTypeMask: 0x1ffe",
+		"0164:trace:mmdevapi:SAC_ActivateSpatialAudioStream MinDynamicObjectCount: 0x0",
+		"0164:trace:mmdevapi:SAC_ActivateSpatialAudioStream MaxDynamicObjectCount: 0x0",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=0000000005012B10 type=2",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=0000000005016760 type=4",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=000000000501A3B0 type=8",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=000000000501E000 type=10",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=0000000005021C50 type=80",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=00000000050258A0 type=100",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=00000000050294F0 type=20",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=000000000502D140 type=40",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=0000000005030D90 type=200",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=00000000050349E0 type=400",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=0000000005038630 type=800",
+		"0164:trace:mmdevapi:SAORS_ActivateSpatialAudioObject AMPS activate object=000000000503C280 type=1000"
+	],
+	"conclusion": "7.1.4 static bed; this trace did not request or activate dynamic objects. Not evidence of all-gameplay absence.",
+	"requested_dynamic_count": 0,
+	"static_mask": "0x1ffe"
+}

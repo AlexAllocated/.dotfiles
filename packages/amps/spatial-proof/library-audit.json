@@ -1,0 +1,1384 @@
+{
+	"inventory_basis": "84 cached Game entries; not an ownership export. Local manifest does not prove installation completeness.",
+	"games": [
+		{
+			"steam_id": 251570,
+			"name": "7 Days to Die",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 714010,
+			"name": "Aimlabs",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "25352985",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 40
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1073390,
+			"name": "Aircar",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 108710,
+			"name": "Alan Wake",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "14596864",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 20
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 202750,
+			"name": "Alan Wake's American Nightmare",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 945360,
+			"name": "Among Us",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1849900,
+			"name": "Among Us 3D: VR",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1172470,
+			"name": "Apex Legends",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1808500,
+			"name": "ARC Raiders",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "25163933",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 49
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 342180,
+			"name": "Arizona Sunshine\u00ae VR Legacy",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 2399830,
+			"name": "ARK: Survival Ascended",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "25338022",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 59
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 346110,
+			"name": "ARK: Survival Evolved",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1086940,
+			"name": "Baldur's Gate 3",
+			"evidence": "Larian Wwise session covers 3D bus/endpoint distinctions; no relevant GUID found in local PE scan, which is not proof of absence.",
+			"local_manifest": true,
+			"classification": "technical_discussion",
+			"dynamic_objects_observed": false,
+			"build_id": "24532579",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 0
+			},
+			"sources": [
+				"https://www.audiokinetic.com/en/learn/videos/llaruot15kc/?course=wwise251&lesson=4"
+			]
+		},
+		{
+			"steam_id": 620980,
+			"name": "Beat Saber",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "24925021",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 281
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 457550,
+			"name": "Bigscreen Beta",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 629730,
+			"name": "Blade & Sorcery",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "24471221",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 264
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1592190,
+			"name": "BONELAB",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 823500,
+			"name": "BONEWORKS",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 26800,
+			"name": "Braid",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1938090,
+			"name": "Call of Duty\u00ae",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 963930,
+			"name": "Contractors VR",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 870780,
+			"name": "Control Ultimate Edition",
+			"evidence": "Local PE contains a Windows spatial interface GUID. May be unused bundled middleware; no runtime confirmation.",
+			"local_manifest": true,
+			"classification": "binary_candidate",
+			"dynamic_objects_observed": false,
+			"build_id": "21225456",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "snd_rmdwin10_f.dll",
+						"interfaces": ["ISpatialAudioClient"]
+					},
+					{
+						"file": "snd_rmdwin7_f.dll",
+						"interfaces": ["ISpatialAudioClient"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 65
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 10,
+			"name": "Counter-Strike",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 730,
+			"name": "Counter-Strike 2",
+			"evidence": "Valve documents spatial audio redesign. External Windows dynamic-object output remains unverified.",
+			"local_manifest": false,
+			"classification": "game_spatial_rendering",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": ["https://www.counter-strike.net/cs2"]
+		},
+		{
+			"steam_id": 80,
+			"name": "Counter-Strike: Condition Zero",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 240,
+			"name": "Counter-Strike: Source",
+			"evidence": "Valve 2012 technical article describes 5.1 spatialization/downmix for Counter-Strike Source; does not establish present-day system objects.",
+			"local_manifest": false,
+			"classification": "documented_channel_rendering",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": ["https://blog.counter-strike.net/2012/08/3805/"]
+		},
+		{
+			"steam_id": 1091500,
+			"name": "Cyberpunk 2077",
+			"evidence": "Cyberpunk startup trace requested Min/MaxDynamicObjectCount=0, static mask 0x1ffe (7.1.4), 12 static objects, 4968 update passes. Gameplay not verified.",
+			"local_manifest": true,
+			"classification": "observed_system_static_bed",
+			"dynamic_objects_observed": false,
+			"build_id": "20383525",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "bin/x64/Cyberpunk2077.exe",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 93
+			},
+			"sources": [
+				"https://support.cdprojektred.com/en/cyberpunk/pc/gameplay/issue/1877/what-is-dolby-atmos-and-how-to-enable-it"
+			]
+		},
+		{
+			"steam_id": 266470,
+			"name": "Dark Horizons: Mechanized Corps (Classic)",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 30,
+			"name": "Day of Defeat",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 221100,
+			"name": "DayZ",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1693980,
+			"name": "Dead Space",
+			"evidence": "EA PC 3D Headphones option needs a 3D solution; does not establish dynamic output.",
+			"local_manifest": false,
+			"classification": "documented_spatial_option",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": ["https://www.ea.com/able/resources/dead-space/dead-space/pc/audio"]
+		},
+		{
+			"steam_id": 3017860,
+			"name": "DOOM: The Dark Ages",
+			"evidence": "Official collector bundle lists Atmos requirements. Does not distinguish PC API or dynamic objects.",
+			"local_manifest": false,
+			"classification": "marketing_only",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": ["https://gear.bethesda.net/products/doom-the-dark-ages-collectors-bundle"]
+		},
+		{
+			"steam_id": 1245620,
+			"name": "ELDEN RING",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 427520,
+			"name": "Factorio",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "23347942",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 0
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 611660,
+			"name": "Fallout 4 VR",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 22380,
+			"name": "Fallout: New Vegas",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 505040,
+			"name": "FORTIFY",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 815370,
+			"name": "Green Hell",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1284210,
+			"name": "Guild Wars 2\u00ae",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 546560,
+			"name": "Half-Life: Alyx",
+			"evidence": "Valve describes Alyx Steam Audio development. Not evidence of Windows object export.",
+			"local_manifest": true,
+			"classification": "game_spatial_rendering",
+			"dynamic_objects_observed": false,
+			"build_id": "25362979",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 0
+			},
+			"sources": ["https://steamcommunity.com/app/596420/announcements/"]
+		},
+		{
+			"steam_id": 1240440,
+			"name": "Halo Infinite",
+			"evidence": "343 audio article names virtual surround formats; binaries contain both client/stream GUIDs. No dynamic runtime confirmation.",
+			"local_manifest": true,
+			"classification": "documented_spatial_formats",
+			"dynamic_objects_observed": false,
+			"build_id": "22709428",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "game/HaloInfinite.exe",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 23
+			},
+			"sources": ["https://www.halowaypoint.com/news/inside-infinite-march-2021"]
+		},
+		{
+			"steam_id": 2806050,
+			"name": "Halo: Campaign Evolved",
+			"evidence": "Local PE contains a Windows spatial interface GUID. May be unused bundled middleware; no runtime confirmation.",
+			"local_manifest": true,
+			"classification": "binary_candidate",
+			"dynamic_objects_observed": false,
+			"build_id": "24670874",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "Meteorite/Binaries/Win64/HaloCampaignEvolved.exe",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					},
+					{
+						"file": "Engine/Plugins/Wwise/ThirdParty/x64_vc170/Release/bin/AkSoundEngineDLL.dll",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 99
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 976730,
+			"name": "Halo: The Master Chief Collection",
+			"evidence": "Local PE contains a Windows spatial interface GUID. May be unused bundled middleware; no runtime confirmation.",
+			"local_manifest": true,
+			"classification": "binary_candidate",
+			"dynamic_objects_observed": false,
+			"build_id": "19905945",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "haloreach/haloreach.dll",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 49
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1161580,
+			"name": "Hardspace: Shipbreaker",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 990080,
+			"name": "Hogwarts Legacy",
+			"evidence": "WB PC FAQ explicitly names Windows Sonic. Binaries contain both client/stream GUIDs; dynamic objects not runtime verified.",
+			"local_manifest": true,
+			"classification": "documented_system_spatial",
+			"dynamic_objects_observed": false,
+			"build_id": "20773316",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "Phoenix/Plugins/Wwise/ThirdParty/x64_vc160/Release/bin/AkSoundEngineDLL.dll",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					},
+					{
+						"file": "Phoenix/Binaries/Win64/HogwartsLegacy.exe",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 64
+			},
+			"sources": [
+				"https://portkeygamessupport.wbgames.com/hc/en-us/articles/13674813438355-Hogwarts-Legacy-PC-Features-FAQ"
+			]
+		},
+		{
+			"steam_id": 1151640,
+			"name": "Horizon Zero Dawn\u2122 Complete Edition",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "8040161",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 12
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 4704690,
+			"name": "MECCHA CHAMELEON",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 4666090,
+			"name": "Midnight Moments",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "24654269",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 18
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 275850,
+			"name": "No Man's Sky",
+			"evidence": "Local PE contains a Windows spatial interface GUID. May be unused bundled middleware; no runtime confirmation.",
+			"local_manifest": true,
+			"classification": "binary_candidate",
+			"dynamic_objects_observed": false,
+			"build_id": "25351301",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "Binaries/NMS.exe",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 26
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1343370,
+			"name": "Old School RuneScape",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1623730,
+			"name": "Palworld",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 3527290,
+			"name": "PEAK",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 739630,
+			"name": "Phasmophobia",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "25327237",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 20
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 691260,
+			"name": "POPULATION: ONE",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 400,
+			"name": "Portal",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 620,
+			"name": "Portal 2",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1255980,
+			"name": "Portal Reloaded",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 2012840,
+			"name": "Portal with RTX",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 2968420,
+			"name": "PowerWash Simulator 2",
+			"evidence": "Local PE contains a Windows spatial interface GUID. May be unused bundled middleware; no runtime confirmation.",
+			"local_manifest": true,
+			"classification": "binary_candidate",
+			"dynamic_objects_observed": false,
+			"build_id": "23737596",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "PowerWash Simulator 2_Data/Plugins/ARM64/fmodstudio.dll",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					},
+					{
+						"file": "PowerWash Simulator 2_Data/Plugins/x86_64/fmodstudio.dll",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 13
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 108600,
+			"name": "Project Zomboid",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 578080,
+			"name": "PUBG: BATTLEGROUNDS",
+			"evidence": "Developer announcement documents game HRTF; do not add another headphone HRTF when enabled.",
+			"local_manifest": false,
+			"classification": "game_binaural_option",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": [
+				"https://store.steampowered.com/news/posts/?appids=578080%2C1046180&enddate=1527141761&feed=steam_community_announcements"
+			]
+		},
+		{
+			"steam_id": 3241660,
+			"name": "R.E.P.O.",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 2519830,
+			"name": "Resonite",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1118310,
+			"name": "RetroArch",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 252490,
+			"name": "Rust",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 526870,
+			"name": "Satisfactory",
+			"evidence": "Local PE contains a Windows spatial interface GUID. May be unused bundled middleware; no runtime confirmation.",
+			"local_manifest": true,
+			"classification": "binary_candidate",
+			"dynamic_objects_observed": false,
+			"build_id": "24656030",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "FactoryGame/Binaries/Win64/FactoryGameSteam-FactoryGame-Win64-Shipping.dll",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					},
+					{
+						"file": "Engine/Plugins/WwiseSoundEngine/ThirdParty/x64_vc170/Release/bin/AkSoundEngineDLL.dll",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					},
+					{
+						"file": "Engine/Plugins/WwiseSoundEngine/Binaries/Win64/FactoryGameSteam-WwiseSoundEngine-Win64-Shipping.dll",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 509
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1172620,
+			"name": "Sea of Thieves",
+			"evidence": "Rare release notes/support describe system spatial enablement; not installed here, no runtime trace.",
+			"local_manifest": false,
+			"classification": "documented_system_spatial",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": ["https://www.seaofthieves.com/release-notes/2.4.1"]
+		},
+		{
+			"steam_id": 2162800,
+			"name": "shapez 2 - Factory",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "24668948",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 232
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 244850,
+			"name": "Space Engineers",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 2001120,
+			"name": "Split Fiction",
+			"evidence": "Xbox/Dolby listings do not establish this PC build output path.",
+			"local_manifest": false,
+			"classification": "marketing_only",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": ["https://www.xbox.com/en-US/games/store/split-fiction/9P6RK94HJPZM"]
+		},
+		{
+			"steam_id": 9900,
+			"name": "Star Trek Online",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1172380,
+			"name": "STAR WARS Jedi: Fallen Order\u2122",
+			"evidence": "Dolby listing does not resolve platform-specific PC path.",
+			"local_manifest": true,
+			"classification": "marketing_only",
+			"dynamic_objects_observed": false,
+			"build_id": "10360016",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 53
+			},
+			"sources": ["https://www.dolby.com/en-gb/experience/star-wars-jedi-fallen-order/"]
+		},
+		{
+			"steam_id": 1774580,
+			"name": "STAR WARS Jedi: Survivor\u2122",
+			"evidence": "Dolby listing plus local client/stream GUIDs. Windows dynamic-object use still unverified.",
+			"local_manifest": true,
+			"classification": "binary_candidate",
+			"dynamic_objects_observed": false,
+			"build_id": "15643690",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "SwGame/Binaries/Win64/JediSurvivor.exe",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					},
+					{
+						"file": "Engine/Plugins/Wwise/ThirdParty/x64_vc160/Release/bin/AkSoundEngineDLL.dll",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 62
+			},
+			"sources": ["https://www.dolby.com/en-gb/experience/star-wars-jedi-survivor/"]
+		},
+		{
+			"steam_id": 32370,
+			"name": "STAR WARS\u2122 Knights of the Old Republic\u2122",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 208580,
+			"name": "STAR WARS\u2122 Knights of the Old Republic\u2122 II: The Sith Lords\u2122",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 1222730,
+			"name": "STAR WARS\u2122: Squadrons",
+			"evidence": "EA PC settings document Binaural as an output mode. A Windows spatial client GUID is also present; that does not prove it is used by this mode.",
+			"local_manifest": true,
+			"classification": "game_binaural_option",
+			"dynamic_objects_observed": false,
+			"build_id": "8101433",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "starwarssquadrons.exe",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 11
+			},
+			"sources": [
+				"https://www.ea.com/able/resources/star-wars/star-wars-squadrons/pc/audio-settings"
+			]
+		},
+		{
+			"steam_id": 1332010,
+			"name": "Stray",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 105600,
+			"name": "Terraria",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "24893155",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 20
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 391540,
+			"name": "Undertale",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 230290,
+			"name": "Universe Sandbox",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": false,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "not locally scanned"
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 892970,
+			"name": "Valheim",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "25390630",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 136
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 886250,
+			"name": "Vegas Infinite by PokerStars",
+			"evidence": "Local PE contains a Windows spatial interface GUID. May be unused bundled middleware; no runtime confirmation.",
+			"local_manifest": true,
+			"classification": "binary_candidate",
+			"dynamic_objects_observed": false,
+			"build_id": "24998316",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [
+					{
+						"file": "PokerStarsVR_Data/Plugins/x86_64/AkSoundEngine.dll",
+						"interfaces": ["ISpatialAudioClient", "ISpatialAudioObjectRenderStream"]
+					}
+				],
+				"status": "scanned",
+				"pe_files": 78
+			},
+			"sources": []
+		},
+		{
+			"steam_id": 438100,
+			"name": "VRChat",
+			"evidence": "VRChat 2025.4.2 developer update identifies Steam Audio spatializer on all platforms; not system object export.",
+			"local_manifest": true,
+			"classification": "game_spatial_rendering",
+			"dynamic_objects_observed": false,
+			"build_id": "25307595",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 44
+			},
+			"sources": ["https://ask.vrchat.com/t/developer-update-4-december-2025/47243"]
+		},
+		{
+			"steam_id": 1408230,
+			"name": "Walkabout Mini Golf",
+			"evidence": "PC external object output unverified in this screening.",
+			"local_manifest": true,
+			"classification": "unverified",
+			"dynamic_objects_observed": false,
+			"build_id": "24844775",
+			"binary_screen": {
+				"meaning": "Candidate evidence only, not runtime proof",
+				"hits": [],
+				"status": "scanned",
+				"pe_files": 21
+			},
+			"sources": []
+		}
+	],
+	"audit_date": "2026-09-20",
+	"non_steam": [
+		{
+			"name": "Overwatch",
+			"classification": "historical_game_binaural",
+			"evidence": "2016 developer video demonstrates built-in Dolby Atmos for Headphones. Current Overwatch build not verified; do not assume external objects or layer HRTF.",
+			"sources": ["https://www.youtube.com/watch?v=Acxz3N8FRUo"]
+		},
+		{
+			"name": "Diablo IV",
+			"classification": "marketing_only",
+			"evidence": "Dolby product listing and speaker layout choices do not establish PC dynamic objects.",
+			"sources": ["https://www.dolby.com/en-in/experience/diablo-iv/"]
+		},
+		{
+			"name": "Fortnite",
+			"classification": "game_binaural_option",
+			"evidence": "Epic PC 2026 guide describes built-in 3D Headphones binaural path. Actual local version/settings not verified.",
+			"sources": [
+				"https://store.epicgames.com/news/fortnite-on-pc-best-settings-for-competitive-play-in-2026"
+			]
+		},
+		{
+			"name": "World of Warcraft",
+			"classification": "unverified",
+			"evidence": "No affirmative primary-source or runtime evidence of external Windows dynamic objects in this audit.",
+			"sources": []
+		},
+		{
+			"name": "Hearthstone",
+			"classification": "unverified",
+			"evidence": "No affirmative primary-source or runtime evidence of external Windows dynamic objects in this audit.",
+			"sources": []
+		},
+		{
+			"name": "Heroes of the Storm",
+			"classification": "unverified",
+			"evidence": "No affirmative primary-source or runtime evidence of external Windows dynamic objects in this audit.",
+			"sources": []
+		}
+	],
+	"call_of_duty_scope": {
+		"evidence": "Steam HQ entry does not establish ownership/install of individual games. BO6 2024 developer notes document internal Universal HRTF; no claim of current HQ-wide behavior.",
+		"source": "https://www.callofduty.com/patchnotes/2024/10/bo6-preseason-patch-notes"
+	}
+}
