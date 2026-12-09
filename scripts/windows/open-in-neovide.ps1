@@ -72,4 +72,8 @@ if ($DryRun) {
    exit 0
 }
 
-Start-Process -FilePath $neovide -ArgumentList $neovideArgs | Out-Null
+# Start-Process joins ArgumentList with spaces; preserve each native argument.
+$quotedArgs = $neovideArgs | ForEach-Object {
+   '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
+Start-Process -FilePath $neovide -ArgumentList $quotedArgs | Out-Null

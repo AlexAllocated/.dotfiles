@@ -72,6 +72,14 @@ class CatalogTests(unittest.TestCase):
         self.assertIn('uncataloged operational surface: scripts/forgotten.py', errors)
         self.assertIn('unowned source: scripts/forgotten.py', errors)
 
+    def test_tauri_generated_schemas_do_not_hide_adjacent_helpers(self):
+        before = catalog.discovered(self.root)
+        for name in ('acl-manifests', 'capabilities', 'desktop-schema', 'windows-schema'):
+            self.write('packages/amps/ui/src-tauri/gen/schemas/' + name + '.json', '{}')
+        self.assertEqual(catalog.discovered(self.root), before)
+        self.write('packages/amps/ui/src-tauri/gen/schemas/new-helper.sh', '#!/bin/sh\nexit 0\n')
+        self.assertIn('packages/amps/ui/src-tauri/gen/schemas/new-helper.sh', catalog.discovered(self.root))
+
     def test_generated_assets_do_not_change_clean_worktree_catalog(self):
         self.write('packages/amps/ui/.gitignore', 'web/\ntest-results/\n')
         self.write('packages/amps/ui/src/app.js', '// authoritative source\n')

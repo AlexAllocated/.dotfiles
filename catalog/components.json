@@ -45,7 +45,7 @@
     ],
     "startup": [],
     "effects": [
-      "Explicit apply changes installed configuration; prepare uses isolated worktrees. Inspection is read-only apart from a requested metadata refresh."
+      "WSL validates and activates an exact Home Manager generation; Windows configuration and editor associations are refreshed separately from native app version discovery. Explicit apply changes installed configuration; prepare uses isolated worktrees. Inspection is read-only apart from a requested metadata refresh."
     ],
     "state_locations": [
       "~/.local/state/dotfiles",
@@ -77,7 +77,7 @@
   {
     "id": "native-manifests",
     "name": "Native package and capability declarations",
-    "purpose": "Select Nix capabilities and direct packages, the company Mac Brewfile, shared Mac applications, personal-only Mac applications and legacy WinGet inventory. Native manifests remain authoritative; generated inventory is evidence, not another package declaration.",
+    "purpose": "Select Nix capabilities and direct packages, the company Mac Brewfile, shared Mac applications, personal-only Mac applications and native Windows WinGet inventory. Native manifests remain authoritative; generated inventory is evidence, not another package declaration.",
     "capability": "foundation",
     "platforms": [
       "nixos",
@@ -639,7 +639,8 @@
       "scripts/windows/NvimWSL.cs",
       "scripts/windows/open-in-neovide.ps1",
       "scripts/windows/open-in-nvim.ps1",
-      "scripts/windows/open-in-nvim.sh"
+      "scripts/windows/open-in-nvim.sh",
+      "scripts/windows/nvim-wsl.sh"
     ],
     "owns": [
       "modules/home/neovide.nix",
@@ -647,14 +648,15 @@
       "scripts/windows/NvimWSL.cs",
       "scripts/windows/open-in-neovide.ps1",
       "scripts/windows/open-in-nvim.ps1",
-      "scripts/windows/open-in-nvim.sh"
+      "scripts/windows/open-in-nvim.sh",
+      "scripts/windows/nvim-wsl.sh"
     ],
     "commands": [
       "neovide"
     ],
     "startup": [],
     "effects": [
-      "Windows helpers translate file paths and launch the selected WSL editor."
+      "Windows helpers translate file paths and launch the selected WSL editor with the Home Manager executable path available to GUI subprocesses."
     ],
     "state_locations": [],
     "installed_locations": [],
@@ -2951,14 +2953,14 @@
   },
   {
     "id": "windows-integration",
-    "name": "Legacy Windows package and WSL integration",
-    "purpose": "Preserve Windows package setup, app links, SSH forwarding, font installation and legacy window-manager configuration. Helpers are not assumed installed or running on an unreachable Windows host.",
+    "name": "Windows package and WSL integration",
+    "purpose": "Maintain the primary Windows workstation package declarations, app configurations, WSL editor associations, SSH forwarding and fonts. Backed-up copies support non-elevated Windows sessions without symlink privileges. Helpers are not assumed installed or running on an unreachable Windows host.",
     "capability": "foundation",
     "platforms": [
       "windows",
       "wsl"
     ],
-    "classification": "legacy",
+    "classification": "supported",
     "aliases": [],
     "sources": [
       "modules/home/windows.nix",

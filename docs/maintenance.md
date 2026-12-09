@@ -1,6 +1,6 @@
 # Dotfiles maintenance
 
-Nix owns system configuration and package pins. Homebrew owns the managed Mac's native packages. The catalog owns explanations and relationships. Machine-local evidence records what was observed, checked, merged, and applied. Codex can prepare a bounded repair; the controller runs the checks and handles publication.
+Windows with Ubuntu-26.04 WSL is the primary workstation. Nix owns WSL Home Manager configuration and package pins, as well as the retained NixOS and personal nix-darwin configurations. WinGet declares native Windows applications in `platforms/windows/winget.json`. Homebrew owns the managed Mac's native packages. The catalog owns explanations and relationships. Machine-local evidence records what was observed, checked, merged, and applied. Codex can prepare a bounded repair; the controller runs the checks and handles publication.
 
 ## Finding things
 
@@ -47,7 +47,11 @@ A deterministic preparation/check failure is retained with local evidence. A rep
 
 The developer checkout is never stashed, reset, or automatically committed. Failed applications retain separate stage outcomes and the merged revision. A retry reconciles the same merged PR, rather than creating another merge. The system and editor are separate candidates, so a registry timeout cannot report a failed OS update.
 
-`dotctl apply <profile>` applies a clean committed revision without discovering newer versions. `dotctl apply --update` is an Updoot compatibility alias; `dotctl update <group>` means prepare. The previous shell orchestrator remains as compatibility source, but the new dispatcher does not call its coupled update/apply/stash/commit flow.
+`dotctl apply <profile>` applies a clean committed revision without discovering newer versions. On WSL, `system` and `os-release` checks retain all native flake checks and cross-platform evaluation, then build `homeConfigurations.ubuntu-wsl.activationPackage`. Application executes that exact checked generation, verifies the Home Manager profile, and refreshes Windows links and editor registrations with a resumable receipt. It does not run NixOS activation, modify Codex preferences, or relocate chat storage. Without Windows symlink privileges, configuration copies are backed up and refreshed; identical copies are left untouched.
+
+Editor automation isolates public npm tool installation from machine-local work registry credentials; ordinary npm sessions retain their configuration.
+
+WSL can prepare `system`, `os-release`, and `editor` updates. Its editor preparation uses the shared personal lockfiles in an isolated WSL runtime. Windows desktop applications and drivers use native providers. Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/apply-packages.ps1 -ManifestPath platforms/windows/winget.json` from Windows for explicit package reconciliation. A running Discord instance is deferred. A personal Mac will use nix-darwin when it arrives; native acceptance remains pending. `dotctl apply --update` is an Updoot compatibility alias; `dotctl update <group>` means prepare. The previous shell orchestrator remains as compatibility source, but the new dispatcher does not call its coupled update/apply/stash/commit flow.
 
 Homebrew has no version lockfile equivalent here. The Mac manifest records target versions and recipe identities. Before applying, all recipes are resolved again; drift stops the operation. Each package result is recorded because a native Homebrew transaction can partially succeed. Company-managed macOS and OS drivers are informational, not upgraded by this controller.
 

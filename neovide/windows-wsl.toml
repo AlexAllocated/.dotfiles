@@ -1,4 +1,5 @@
 wsl = true
+neovim-bin = "/home/alx/.dotfiles/scripts/windows/nvim-wsl.sh"
 frame = "full"
 size = "1600x1000"
 

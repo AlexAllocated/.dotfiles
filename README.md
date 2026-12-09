@@ -2,7 +2,7 @@
 
 ## Maintenance and system map
 
-The supported daily environments are **Tracer NixOS** and the **managed work Mac**. Native Nix configuration and Brewfiles remain the source of truth. The catalog explains custom behavior and links it to its source, startup, side effects, and verification procedure.
+The primary workstation is **Windows with Ubuntu-26.04 WSL**. WSL Home Manager, **Tracer NixOS**, and the **managed work Mac** have maintenance targets. The incoming personal Apple Silicon Mac will use the existing **nix-darwin** configuration after native setup and validation. Native Nix configuration and Brewfiles remain the source of truth. The catalog explains custom behavior and links it to its source, startup, side effects, and verification procedure.
 
 ```sh
 dotctl map
@@ -71,7 +71,7 @@ the Windows applications in `platforms/windows/winget.json` through WinGet.
 The `editor` group prepares and tests Lazy plugins, exact Mason versions and
 registry, and Treesitter parsers in isolated XDG directories. Accepted editor
 releases retain their source and locks; ordinary Neovim startup uses that accepted
-source. Use `dotctl prepare editor` on Tracer to propose updates. The managed Mac
+source. Use `dotctl prepare editor` on Windows/WSL or Tracer to propose updates. The managed Mac
 has separate locks with its existing editor policy preserved.
 
 ## Fast setup
@@ -297,7 +297,7 @@ dotctl catalog --validate
 python3 -m unittest discover -s tests -p 'test_dotctl*.py'
 ```
 
-`dotctl check` performs catalog validation and the complete native Tracer build.
+`dotctl check` performs catalog validation and builds the detected WSL Home Manager generation or complete native Tracer system.
 Use `dotctl check mac` on the managed Mac and `dotctl check editor` for isolated
 editor validation. Flake checks cover formatting and evaluation, ShellCheck, Bash
 and Lua syntax, Stylua, Python compilation and tests, catalog coverage, and the
