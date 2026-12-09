@@ -106,6 +106,7 @@ rec {
     ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux (with pkgs; [ psmisc ])
     ++ optionalPkgs pkgs [
       "docker-client"
+      "jdk"
       "nil"
       "nix"
       "nixfmt"
