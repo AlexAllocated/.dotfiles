@@ -14,6 +14,12 @@ source "$SCRIPT_DIR/lib/common.sh"
 source "$SCRIPT_DIR/commands/update.sh"
 
 case "$ACTION" in
+	wsl-links)
+		[[ -n "${WSL_DISTRO_NAME:-}" ]] || exit 2
+		powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \
+			"$(wslpath -w "$REPO_ROOT/scripts/windows/apply-wsl-links.ps1")" \
+			-DistroName "$WSL_DISTRO_NAME" -LinuxHome "$HOME" -LinuxRoot "$REPO_ROOT"
+		;;
 	legacy-apply)
 		profile="${4:?explicit legacy profile required}"
 		case "$profile" in

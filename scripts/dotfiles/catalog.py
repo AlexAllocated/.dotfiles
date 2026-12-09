@@ -26,6 +26,10 @@ IGNORED = {'node_modules', 'target', '__pycache__', '.git', '.ruff_cache'}
 # still require catalog ownership and review. Never exclude every `web` folder,
 # since another component may keep source files under that name.
 GENERATED_ROOTS = {'packages/amps/ui/web', 'packages/amps/ui/test-results'}
+# Tauri emits these four schema/permission snapshots during a native UI build.
+# Exclude only these reviewed filenames, so helpers beside them still require review.
+GENERATED_FILES = {'packages/amps/ui/src-tauri/gen/schemas/' + name + '.json'
+                   for name in ('acl-manifests', 'capabilities', 'desktop-schema', 'windows-schema')}
 SOURCE_ROOTS = ('scripts', 'bin', 'modules', 'packages', 'hosts', 'lib', 'patches', 'pins',
                 'platforms', 'bootstrap', 'docker', 'nvim', 'neovide', 'wezterm', 'komorebi',
                 'noctalia', 'razer', 'tmux', 'wayland')
@@ -126,7 +130,8 @@ def discovered(root):
                               and (parent / name).relative_to(root).as_posix() not in GENERATED_ROOTS
                               and not (parent / name).is_symlink()]
             paths.extend(parent / name for name in files
-                         if name not in IGNORED and not (parent / name).is_symlink()
+                         if name not in IGNORED and (parent / name).relative_to(root).as_posix() not in GENERATED_FILES
+                         and not (parent / name).is_symlink()
                          and (parent / name).is_file())
     found = {}
     def declaration(rel, anchor, kind='declaration'):

@@ -4734,6 +4734,11 @@
     "type": "source",
     "owner": "neovide"
   },
+  "scripts/windows/nvim-wsl.sh": {
+    "source": "scripts/windows/nvim-wsl.sh",
+    "type": "source",
+    "owner": "neovide"
+  },
   "scripts/windows/open-in-nvim.sh": {
     "source": "scripts/windows/open-in-nvim.sh",
     "type": "source",

@@ -24,6 +24,9 @@ run_neovim_automation() (
 		automation_path="$(brew --prefix)/bin:$automation_path"
 	fi
 	export PATH="$automation_path"
+	# Mason tools use the public registry; do not inherit work npm credentials.
+	export NPM_CONFIG_USERCONFIG=/dev/null
+	export NPM_CONFIG_REGISTRY=https://registry.npmjs.org
 	nvim "$@"
 )
 

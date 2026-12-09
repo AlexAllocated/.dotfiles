@@ -37,6 +37,98 @@ class Adapters(unittest.TestCase):
         target.parent.mkdir(parents=True, exist_ok=True)
         atomic(target, data)
 
+    def test_wsl_detection_requires_the_wsl_kernel(self):
+        with patch.object(adapters.platform, 'system', return_value='Linux'), patch.object(adapters.platform, 'release', return_value='6.18.58.1-microsoft-standard-WSL2'):
+            self.assertTrue(adapters.is_wsl())
+        with patch.object(adapters.platform, 'release', return_value='6.18.58-generic'):
+            self.assertFalse(adapters.is_wsl())
+
+    def test_wsl_editor_uses_default_locks_and_only_wsl_runtime(self):
+        self.assertEqual(adapters.editor_profiles('ubuntu-wsl'), ('ubuntu-wsl',))
+        self.assertEqual(adapters.editor_locks('ubuntu-wsl'), adapters.editor_locks('tracer'))
+        for relative in adapters.editor_locks('ubuntu-wsl'):
+            self.write(relative, {})
+        with patch.object(adapters, '_require'), patch.object(adapters, '_shell') as shell:
+            adapters.prepare(self.ctx, 'editor', self.root, self.work, profile='ubuntu-wsl')
+        shell.assert_called_once_with('editor-prepare', self.root, self.work / 'editor-ubuntu-wsl', profile='ubuntu-wsl')
+
+    def test_wsl_builds_home_manager_and_keeps_all_flake_checks(self):
+        target = '/nix/store/' + 'a' * 32 + '-home-manager-generation'
+        original_is_file = Path.is_file
+        def is_file(path):
+            return str(path) == target + '/activate' or original_is_file(path)
+        def command(args, **kwargs):
+            return result(target + '\n' if args[:2] == ['nix', 'build'] else '')
+        with patch.object(adapters, '_require'), patch.object(adapters, 'is_wsl', return_value=True), patch.object(adapters, 'run', side_effect=command) as run, patch.object(Path, 'is_file', is_file):
+            evidence = adapters.check(self.ctx, 'system', self.root, self.work, profile='ubuntu-wsl')
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertIn(['nix', 'flake', 'check', adapters.nix_source(self.root)], commands)
+        self.assertIn(['nix', 'flake', 'check', '--all-systems', '--no-build', adapters.nix_source(self.root)], commands)
+        builds = [args for args in commands if args[:2] == ['nix', 'build']]
+        self.assertEqual(len(builds), 1)
+        self.assertIn('#homeConfigurations.ubuntu-wsl.activationPackage', builds[0][2])
+        self.assertEqual(evidence['build_path'], target)
+        self.assertNotIn('nixosConfigurations', str(commands))
+
+    def test_wsl_validation_cannot_be_claimed_on_plain_linux(self):
+        with patch.object(adapters, '_require'), patch.object(adapters, 'is_wsl', return_value=False):
+            with self.assertRaisesRegex(adapters.AdapterHold, 'inside WSL'):
+                adapters.check(self.ctx, 'system', self.root, self.work, profile='ubuntu-wsl')
+
+    def test_wsl_apply_rejects_changed_source_before_activation(self):
+        with patch.object(adapters, 'is_wsl', return_value=True), patch.object(adapters, '_source_digest', return_value='checked'), patch.object(adapters, 'run') as run:
+            with self.assertRaisesRegex(adapters.AdapterHold, 'Source changed'):
+                adapters.apply_wsl(self.ctx, self.root, self.work, {'profile': 'ubuntu-wsl', 'source_digest': 'wrong'})
+        run.assert_not_called()
+
+    def test_wsl_apply_rejects_a_nixos_toplevel(self):
+        validation = {'profile': 'ubuntu-wsl', 'source_digest': 'checked',
+                      'build_path': '/nix/store/' + 'a' * 32 + '-nixos-system-tracer'}
+        with patch.object(adapters, 'is_wsl', return_value=True), patch.object(adapters, '_source_digest', return_value='checked'), patch.object(adapters, 'run') as run:
+            with self.assertRaisesRegex(adapters.AdapterHold, 'exact Home Manager'):
+                adapters.apply_wsl(self.ctx, self.root, self.work, validation)
+        run.assert_not_called()
+
+    def test_wsl_apply_activates_exact_generation_and_records_windows_links(self):
+        self.write('scripts/maintenance-adapter.sh', 'wsl-links)')
+        target = '/nix/store/' + 'a' * 32 + '-home-manager-generation'
+        home = Path(self.tmp.name) / 'home'
+        profile = home / '.local/state/nix/profiles/home-manager'
+        validation = {'profile': 'ubuntu-wsl', 'source_digest': 'checked', 'build_path': target}
+        original_is_file, original_exists, original_resolve = Path.is_file, Path.exists, Path.resolve
+        def is_file(path):
+            return str(path) == target + '/activate' or original_is_file(path)
+        def exists(path):
+            return path == profile or original_exists(path)
+        def resolve(path, *args, **kwargs):
+            return Path(target) if path == profile else original_resolve(path, *args, **kwargs)
+        with patch.object(adapters, 'is_wsl', return_value=True), patch.object(adapters, '_source_digest', return_value='checked'), patch.object(Path, 'home', return_value=home), patch.object(Path, 'is_file', is_file), patch.object(Path, 'exists', exists), patch.object(Path, 'resolve', resolve), patch.object(adapters, 'run', return_value=result()) as run, patch.object(adapters, '_shell') as shell:
+            receipt = adapters.apply_wsl(self.ctx, self.root, self.work, validation)
+        self.assertEqual(run.call_args.args[0], [target + '/activate'])
+        shell.assert_called_once_with('wsl-links', self.root, self.work / 'windows', profile='ubuntu-wsl')
+        self.assertEqual(receipt['status'], 'applied')
+        self.assertEqual(receipt['stages']['home-manager']['status'], 'passed')
+        self.assertEqual(receipt['stages']['windows-links']['status'], 'passed')
+        self.assertFalse(receipt['rebooted'])
+        self.assertEqual(read(self.work / 'activation-wsl.json')['target'], target)
+
+    def test_editor_automation_isolates_public_npm_without_changing_parent(self):
+        source = Path(__file__).resolve().parents[1]
+        capture = Path(self.tmp.name) / 'npm-environment'
+        script = r'''
+source "$1/scripts/lib/common.sh"
+source "$1/scripts/commands/update.sh"
+nvim() { printf '%s\n' "$NPM_CONFIG_USERCONFIG" "$NPM_CONFIG_REGISTRY" > "$DOTCTL_CAPTURE"; }
+export NPM_CONFIG_USERCONFIG=/private/work-npmrc
+export NPM_CONFIG_REGISTRY=https://work-registry.invalid
+run_neovim_automation --headless
+printf '%s\n' "$NPM_CONFIG_USERCONFIG" "$NPM_CONFIG_REGISTRY" >> "$DOTCTL_CAPTURE"
+'''
+        subprocess.run(['bash', '-c', script, 'npm-isolation', str(source)], check=True,
+                       env={**os.environ, 'DOTCTL_CAPTURE': str(capture)}, timeout=20)
+        self.assertEqual(capture.read_text().splitlines(), ['/dev/null', 'https://registry.npmjs.org',
+                         '/private/work-npmrc', 'https://work-registry.invalid'])
+
     def test_candidate_does_not_use_default_checkout(self):
         with patch.object(adapters, '_require'), patch.object(adapters, '_release_module'), patch.object(adapters, '_shell'), patch.object(adapters, 'run') as run:
             adapters.prepare(self.ctx, 'system', self.root, self.work)

@@ -31,13 +31,23 @@
     },
     "legacy": {
       "platforms": [
-        "windows",
-        "wsl",
         "darwin",
         "linux-generic"
       ],
       "classification": "legacy",
       "owns": []
+    },
+    "windows-wsl": {
+      "platforms": [
+        "windows",
+        "wsl"
+      ],
+      "classification": "supported",
+      "owns": [
+        "system",
+        "os-release",
+        "editor"
+      ]
     }
   },
   "artifact_roots": [

@@ -3,6 +3,7 @@ param(
    [string]$InputValue,
    [string]$DistroName = "Ubuntu-26.04",
    [string]$LinuxUser = "alx",
+   [string]$LinuxRoot = "",
    [switch]$NewTab,
    [switch]$DryRun
 )
@@ -58,7 +59,15 @@ if (-not (Test-Path -LiteralPath $wezTerm)) {
    throw "WezTerm was not found."
 }
 
-$launcherPath = "/home/$LinuxUser/.dotfiles/scripts/windows/open-in-nvim.sh"
+if (-not $LinuxRoot) {
+   $sourceFile = Join-Path $PSScriptRoot "source-root.txt"
+   $LinuxRoot = if (Test-Path -LiteralPath $sourceFile) {
+      (Get-Content -LiteralPath $sourceFile -Raw).Trim()
+   } else {
+      "/home/$LinuxUser/.dotfiles"
+   }
+}
+$launcherPath = "$LinuxRoot/scripts/windows/open-in-nvim.sh"
 
 $wezTermArgs = @("start", "--domain", "local")
 if ($NewTab) {

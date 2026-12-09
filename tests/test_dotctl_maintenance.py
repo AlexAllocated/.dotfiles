@@ -230,5 +230,26 @@ class Fixture(unittest.TestCase):
         self.assertNotIn('modules/reviewed.nix', self.git('ls-files'))
 
 
+
+
+class WslPlatformTests(unittest.TestCase):
+    def test_wsl_is_detected_as_supported(self):
+        with patch.object(m.adapters, 'is_wsl', return_value=True):
+            self.assertEqual(m.local_profile(), 'ubuntu-wsl')
+
+    def test_wsl_does_not_prepare_nixos_drivers_or_desktop(self):
+        for group in ('system', 'editor', 'os-release'):
+            m.assert_applicable(group, 'ubuntu-wsl', preparing=True)
+        for group in ('drivers', 'desktop', 'mac'):
+            with self.assertRaisesRegex(RuntimeError, 'Windows drivers'):
+                m.assert_applicable(group, 'ubuntu-wsl', preparing=True)
+
+    def test_checked_wsl_uses_home_manager_not_nixos_activation(self):
+        with patch.object(m.adapters, '_source_digest', return_value='checked'), patch.object(m.adapters, 'apply_wsl', return_value={'status': 'applied'}) as apply:
+            result = m.apply_checked(None, 'system', Path('/source'), Path('/work'), 'ubuntu-wsl', {'source_digest': 'checked'})
+        self.assertEqual(result['status'], 'applied')
+        apply.assert_called_once()
+
+
 if __name__ == '__main__':
     unittest.main()

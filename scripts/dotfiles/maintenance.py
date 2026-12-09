@@ -29,14 +29,18 @@ def git(root, *args):
 def local_profile():
     if platform.system() == 'Darwin':
         return 'macos-managed'
+    if adapters.is_wsl():
+        return 'ubuntu-wsl'
     if Path('/etc/NIXOS').exists():
         name = platform.node().split('.')[0]
         if name in {'tracer', 'chev-desktop'}:
             return name
-    raise RuntimeError('Maintenance requires a supported native NixOS or managed Mac host')
+    raise RuntimeError('Maintenance requires Ubuntu WSL, a supported NixOS host, or the managed Mac')
 
 
 def assert_applicable(group, profile, *, preparing=False):
+    if profile == 'ubuntu-wsl' and group not in {'system', 'os-release', 'editor'}:
+        raise RuntimeError('Ubuntu WSL supports system, os-release, and editor updates; Windows drivers and desktop apps use their native providers')
     if group == 'mac' and profile != 'macos-managed':
         raise RuntimeError('The mac candidate must be prepared and applied on the managed Mac')
     if group != 'mac' and profile == 'macos-managed' and (preparing or group != 'editor'):
@@ -460,7 +464,7 @@ def activate(ctx, candidate):
     try:
         previous = str(Path('/run/current-system').resolve()) if Path('/run/current-system').exists() else None
         recovery = None
-        if candidate['group'] in SYSTEM_GROUPS:
+        if candidate['group'] in SYSTEM_GROUPS and candidate['profile'] != 'ubuntu-wsl':
             recovery = begin_system_application(ctx, candidate['group'], candidate['merged_revision'],
                 candidate['activation_validation'], previous, active_source_snapshot(ctx),
                 root=candidate['activation_checkout'], candidate=candidate['id'])
@@ -478,7 +482,7 @@ def activate(ctx, candidate):
         receipt = {'candidate': candidate['id'], 'revision': candidate['merged_revision'],
                    'group': candidate['group'], 'previous_system': candidate.get('previous_system'),
                    'result': result, 'applied_at': candidate['applied_at']}
-        if candidate['group'] in SYSTEM_GROUPS:
+        if candidate['group'] in SYSTEM_GROUPS and candidate['profile'] != 'ubuntu-wsl':
             receipt['previous_active_source'] = candidate['previous_active_source']
             ctx.save('last-system-application.json', receipt)
         ctx.save('last-application.json', receipt)
@@ -557,6 +561,8 @@ def check(ctx, group='system', profile=None):
 def apply_checked(ctx, group, root, work, profile, validation):
     if adapters._source_digest(root) != validation.get('source_digest'):
         raise RuntimeError('Source changed after validation; application cancelled')
+    if profile == 'ubuntu-wsl' and group != 'editor':
+        return adapters.apply_wsl(ctx, root, work, validation)
     if group in {'editor', 'mac'}:
         return adapters.apply(ctx, group, root, work, profile=profile)
     target = validation.get('build_path')
@@ -595,7 +601,7 @@ def apply_revision(ctx, profile=None, group=None):
     profile = profile or local_profile()
     if ctx.git('status', '--porcelain'):
         raise RuntimeError('Plain apply requires a committed clean revision. Preserve/review pending edits first.')
-    legacy = profile in {'ubuntu-wsl', 'linux', 'macos', 'darwin-macos'}
+    legacy = profile in {'linux', 'macos', 'darwin-macos'}
     group = 'legacy' if legacy else group or ('mac' if profile == 'macos-managed' else 'system')
     assert_applicable(group, profile)
     with ctx.lock():
@@ -616,9 +622,9 @@ def apply_revision(ctx, profile=None, group=None):
         if ctx.git('rev-parse', 'HEAD') != revision or ctx.git('status', '--porcelain'):
             raise RuntimeError('Source changed during validation; application cancelled')
         previous = str(Path('/run/current-system').resolve()) if Path('/run/current-system').exists() else None
-        previous_source = active_source_snapshot(ctx) if group in SYSTEM_GROUPS else None
+        previous_source = active_source_snapshot(ctx) if group in SYSTEM_GROUPS and profile != 'ubuntu-wsl' else None
         recovery = None
-        if group in SYSTEM_GROUPS:
+        if group in SYSTEM_GROUPS and profile != 'ubuntu-wsl':
             recovery = begin_system_application(ctx, group, revision, result, previous, previous_source, root=str(selected))
             previous, previous_source = recovery['previous_system'], recovery['previous_active_source']
         if legacy:
@@ -631,7 +637,7 @@ def apply_revision(ctx, profile=None, group=None):
             ctx.save('active-source.json', envelope('active-source', root=str(selected), revision=revision, applied_at=now()))
         receipt = envelope('application', revision=revision, checked=result, applied=applied, group=group,
                            previous_system=previous, observed_at=now())
-        if group in SYSTEM_GROUPS:
+        if group in SYSTEM_GROUPS and profile != 'ubuntu-wsl':
             receipt['previous_active_source'] = previous_source
             ctx.save('last-system-application.json', receipt)
         ctx.save('active-deployments/' + group + '.json', {'root': str(selected), 'revision': revision, 'applied_at': now()})

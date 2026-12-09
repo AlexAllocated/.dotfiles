@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-- `flake.nix` is the primary Nix entrypoint. Tracer NixOS and the managed work Mac are the active supported hosts. Windows/WSL, generic Linux, personal macOS and containers retain legacy compatibility paths. `macos-managed` in `scripts/dotctl` is the host-native company Mac path when Nix is not allowed.
+- `flake.nix` is the primary Nix entrypoint. Windows with Ubuntu-26.04 WSL is the primary workstation. WSL Home Manager, Tracer NixOS and the managed work Mac have maintenance targets. A personal Apple Silicon Mac will use the existing nix-darwin configuration when it arrives; generic Linux and containers retain compatibility paths. `macos-managed` in `scripts/dotctl` is the host-native company Mac path when Nix is not allowed.
 - `modules/home/`, `modules/nixos/`, `modules/darwin/`, and `modules/docker/` hold reusable Nix modules. `homeModules.*` is the public Home Manager module API. `docs/nix-wsl-rollout.md` documents the side-by-side WSL rollout.
 - `dot-bootstrap` installs and bootstraps the side-by-side `Ubuntu-26.04` WSL distro from an existing control-plane distro.
 - `scripts/dotctl` invokes the standard-library Python controller in `scripts/dotfiles/`. Native operations use `scripts/maintenance-adapter.sh`. Existing helpers under `scripts/commands/` and `scripts/profiles/` remain compatibility code, not the update orchestrator.
@@ -12,11 +12,11 @@
 
 ## Build, Test, and Development Commands
 
-- `dotctl check` validates the catalog and builds the complete native Tracer system. Use `dotctl check mac` on the managed Mac and `dotctl check editor` for an isolated editor restore.
-- `dotctl apply ubuntu-wsl` activates Home Manager live and reconciles Windows host applications through WinGet.
+- `dotctl check` validates the catalog and builds the detected target: the complete Home Manager generation on Ubuntu WSL or the complete native system on Tracer. Use `dotctl check mac` on the managed Mac and `dotctl check editor` for an isolated editor restore.
+- `dotctl apply ubuntu-wsl` activates the exact validated Home Manager generation and refreshes Windows configuration and editor registrations. Windows applications remain declared in `platforms/windows/winget.json` and are reconciled explicitly with `scripts/windows/apply-packages.ps1`.
 - `dotctl apply linux` applies the generic Linux Home Manager profile.
 - `dotctl prepare mac` creates the managed Mac's exact package review manifest. `dotctl apply macos-managed` applies a committed, reviewed manifest and configuration links without Nix. Use `dotctl apply --group editor macos-managed` to apply a reviewed editor revision separately.
-- `dotctl prepare <group>` prepares and validates an isolated candidate and publishes a draft PR. `updoot [candidate]` reviews one candidate, merges after confirmation, and applies its validated source. `dotctl apply --update` is its compatibility alias. Never stash, reset, or commit unrelated developer work.
+- `dotctl prepare <group>` prepares and validates an isolated candidate and publishes a draft PR. WSL supports `system`, `os-release`, and `editor`; Windows desktop applications and drivers use native providers. `updoot [candidate]` reviews one candidate, merges after confirmation, and applies its validated source. `dotctl apply --update` is its compatibility alias. Never stash, reset, or commit unrelated developer work.
 - `dotctl map`, `catalog`, `inspect`, `status`, `patches`, and `storage` expose intent and evidence. Cached status never runs network requests. Use `--refresh` explicitly.
 - `dotctl apply <profile>` requires a clean committed source and performs no version discovery. Never call the old coupled `apply_with_update` path.
 - `./dot-bootstrap ubuntu-wsl` installs and configures the side-by-side Ubuntu WSL distro.

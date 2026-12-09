@@ -17,6 +17,8 @@ import storage
 
 def acceptance(ctx):
     profile = maintenance.local_profile()
+    if profile == 'ubuntu-wsl':
+        raise RuntimeError('WSL schedules remain disabled pending a Windows/personal-Mac native acceptance rollout; WSL cannot stand in for Tracer acceptance')
     host = 'work-mac' if profile == 'macos-managed' else 'tracer'
     group = 'mac' if host == 'work-mac' else 'system'
     with ctx.lock('acceptance'):

@@ -29,6 +29,10 @@ class AdapterHold(RuntimeError):
     """An actionable policy/platform hold, not a successful preparation."""
 
 
+def is_wsl():
+    return platform.system() == 'Linux' and 'microsoft' in platform.release().lower()
+
+
 def _require(command):
     if not shutil.which(command):
         raise AdapterHold(f'{command} is required on this host; no maintenance was applied')
@@ -58,7 +62,9 @@ def editor_locks(profile=None):
 
 
 def editor_profiles(profile=None):
-    return ('macos-managed',) if profile == 'macos-managed' else ('tracer', 'macos-managed')
+    if profile in {'macos-managed', 'ubuntu-wsl'}:
+        return (profile,)
+    return ('tracer', 'macos-managed')
 
 
 def _release_module(candidate):
@@ -177,24 +183,42 @@ def check(ctx, group, candidate, work, profile=None):
             raise AdapterHold('Nix validation refuses untracked source files: ' + ', '.join(untracked[:10]) +
                               '. Review and stage intended files in an owned candidate before checking; '
                               'the developer index was not changed.')
-        if platform.system() != 'Linux' or not Path('/etc/NIXOS').exists():
-            raise AdapterHold('Full NixOS host validation must run on the supported NixOS machine')
-        profile = profile or 'tracer'
-        if profile not in ('tracer', 'chev-desktop'):
-            raise AdapterHold(f'{profile} is a legacy target; explicitly use its compatibility apply path')
-        source = nix_source(candidate)
-        run(['nix', 'flake', 'check', source], timeout=7200)
-        evidence['stages'].append({'name': 'native-flake-check', 'status': 'passed', 'at': now()})
-        run(['nix', 'flake', 'check', '--all-systems', '--no-build', source], timeout=1800)
-        evidence['stages'].append({'name': 'cross-platform-evaluation', 'status': 'passed', 'at': now()})
-        output = run(['nix', 'build', f'{source}#nixosConfigurations.{profile}.config.system.build.toplevel',
-                      '--out-link', work / 'system', '--print-out-paths'], timeout=14400)
-        paths = [line for line in output.stdout.splitlines() if line.startswith('/nix/store/')]
-        if len(paths) != 1 or not (Path(paths[0]) / 'bin/switch-to-configuration').exists():
-            raise RuntimeError('Nix did not return one complete, activatable system')
-        evidence.update(build_path=paths[0], profile=profile,
-                        hardware_validation='pending live verification' if group == 'drivers' else 'not performed')
-        evidence['stages'].append({'name': 'full-host-build', 'status': 'passed', 'at': now()})
+        if profile == 'ubuntu-wsl':
+            if not is_wsl():
+                raise AdapterHold('Ubuntu WSL validation must run inside WSL')
+            if group not in {'system', 'os-release'}:
+                raise AdapterHold('WSL cannot validate NixOS drivers or Linux desktop updates')
+            source = nix_source(candidate)
+            run(['nix', 'flake', 'check', source], timeout=7200)
+            evidence['stages'].append({'name': 'native-flake-check', 'status': 'passed', 'at': now()})
+            run(['nix', 'flake', 'check', '--all-systems', '--no-build', source], timeout=1800)
+            evidence['stages'].append({'name': 'cross-platform-evaluation', 'status': 'passed', 'at': now()})
+            output = run(['nix', 'build', f'{source}#homeConfigurations.ubuntu-wsl.activationPackage',
+                          '--out-link', work / 'home', '--print-out-paths'], timeout=14400)
+            paths = [line for line in output.stdout.splitlines() if line.startswith('/nix/store/')]
+            if len(paths) != 1 or not (Path(paths[0]) / 'activate').is_file():
+                raise RuntimeError('Nix did not return one complete Home Manager activation package')
+            evidence.update(build_path=paths[0], profile=profile)
+            evidence['stages'].append({'name': 'full-home-build', 'status': 'passed', 'at': now()})
+        else:
+            if platform.system() != 'Linux' or not Path('/etc/NIXOS').exists():
+                raise AdapterHold('Full NixOS host validation must run on the supported NixOS machine')
+            profile = profile or 'tracer'
+            if profile not in ('tracer', 'chev-desktop'):
+                raise AdapterHold(f'{profile} is a legacy target; explicitly use its compatibility apply path')
+            source = nix_source(candidate)
+            run(['nix', 'flake', 'check', source], timeout=7200)
+            evidence['stages'].append({'name': 'native-flake-check', 'status': 'passed', 'at': now()})
+            run(['nix', 'flake', 'check', '--all-systems', '--no-build', source], timeout=1800)
+            evidence['stages'].append({'name': 'cross-platform-evaluation', 'status': 'passed', 'at': now()})
+            output = run(['nix', 'build', f'{source}#nixosConfigurations.{profile}.config.system.build.toplevel',
+                          '--out-link', work / 'system', '--print-out-paths'], timeout=14400)
+            paths = [line for line in output.stdout.splitlines() if line.startswith('/nix/store/')]
+            if len(paths) != 1 or not (Path(paths[0]) / 'bin/switch-to-configuration').exists():
+                raise RuntimeError('Nix did not return one complete, activatable system')
+            evidence.update(build_path=paths[0], profile=profile,
+                            hardware_validation='pending live verification' if group == 'drivers' else 'not performed')
+            evidence['stages'].append({'name': 'full-host-build', 'status': 'passed', 'at': now()})
     else:
         raise ValueError(f'Unknown maintenance group: {group}')
     source_after = _source_digest(candidate)
@@ -239,6 +263,50 @@ def apply(ctx, group, candidate, work, profile=None):
         receipt.update(status='applied', completed_at=now())
     except Exception as exc:
         receipt.update(status='failed', error=str(exc), failed_at=now())
+        atomic(path, receipt)
+        raise
+    atomic(path, receipt)
+    return receipt
+
+
+def apply_wsl(ctx, candidate, work, validation):
+    """Activate the exact checked Home Manager generation, never rebuild on apply."""
+    candidate, work = _paths(candidate, work)
+    if not is_wsl() or validation.get('profile') != 'ubuntu-wsl':
+        raise AdapterHold('WSL activation requires validation from this WSL target')
+    if _source_digest(candidate) != validation.get('source_digest'):
+        raise AdapterHold('Source changed after WSL validation')
+    target = validation.get('build_path', '')
+    if not re.fullmatch(r'/nix/store/[a-z0-9]{32}-home-manager-generation', target) or not (Path(target) / 'activate').is_file():
+        raise AdapterHold('WSL validation has no retained exact Home Manager generation')
+    adapter = candidate / 'scripts/maintenance-adapter.sh'
+    if not adapter.is_file() or 'wsl-links)' not in adapter.read_text():
+        raise AdapterHold('Merge the WSL maintenance baseline into this candidate before activation')
+    path = work / 'activation-wsl.json'
+    receipt = read(path, envelope('wsl-activation', target=target, stages={}))
+    if receipt['target'] != target:
+        raise AdapterHold('WSL activation receipt belongs to a different generation')
+    if receipt.get('status') == 'applied':
+        return receipt
+    profile = Path.home() / '.local/state/nix/profiles/home-manager'
+    receipt.setdefault('previous_home', str(profile.resolve()) if profile.exists() else None)
+    atomic(path, receipt)
+    try:
+        run([str(Path(target) / 'activate')], timeout=1800,
+            env={**os.environ, 'HOME_MANAGER_BACKUP_EXT': 'hm-backup'})
+        if not profile.exists() or str(profile.resolve()) != target:
+            raise RuntimeError('Home Manager profile differs from the checked generation')
+        receipt['stages']['home-manager'] = {'status': 'passed', 'at': now()}
+        atomic(path, receipt)
+        # This bounded action updates editor registrations and declared Windows
+        # configs. It never configures Codex preferences or moves chat storage.
+        _shell('wsl-links', candidate, work / 'windows', profile='ubuntu-wsl')
+        if _source_digest(candidate) != validation['source_digest']:
+            raise RuntimeError('WSL source changed during activation; inspect the partial receipt')
+        receipt['stages']['windows-links'] = {'status': 'passed', 'at': now()}
+        receipt.update(status='applied', at=now(), rebooted=False, error=None)
+    except BaseException as exc:
+        receipt.update(status='failed', error=str(exc))
         atomic(path, receipt)
         raise
     atomic(path, receipt)

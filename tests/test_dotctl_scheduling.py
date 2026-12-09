@@ -17,6 +17,12 @@ class Schedules(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.ctx = Context(Path(self.tmp.name), Path(self.tmp.name) / 'state')
 
+    def test_wsl_cannot_be_recorded_as_tracer_acceptance(self):
+        with patch.object(s.maintenance, 'local_profile', return_value='ubuntu-wsl'):
+            with self.assertRaisesRegex(RuntimeError, 'cannot stand in for Tracer'):
+                s.acceptance(self.ctx)
+        self.assertIsNone(self.ctx.load('acceptance/tracer.json'))
+
     def test_daily_catchup_before_schedule_uses_yesterday(self):
         date = dt.datetime(2026, 10, 19, 8, tzinfo=dt.timezone.utc)
         _, slot = s.due(self.ctx, 'daily', date)

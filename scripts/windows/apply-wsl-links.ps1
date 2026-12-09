@@ -1,6 +1,7 @@
 param(
    [string]$DistroName = "Ubuntu-26.04",
-   [string]$LinuxHome = ""
+   [string]$LinuxHome = "",
+   [string]$LinuxRoot = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -31,7 +32,7 @@ function Copy-FileIfChanged {
 function Normalize-WslTarget {
    param([string]$RelativePath)
    $relative = $RelativePath -replace "/", "\"
-   return "\\wsl.localhost\$DistroName$($LinuxHome -replace '/', '\')\.dotfiles\$relative"
+   return "\\wsl.localhost\$DistroName$($LinuxRoot -replace '/', '\')\$relative"
 }
 
 function Assert-SymlinkCreationAvailable {
@@ -48,13 +49,36 @@ function Assert-SymlinkCreationAvailable {
    try {
       New-Item -ItemType SymbolicLink -Path $probeLink -Target $probeTarget -ErrorAction Stop | Out-Null
    } catch {
-      throw "Creating Windows symlinks requires elevation or Developer Mode. No links were changed. Original error: $($_.Exception.Message)"
+      $script:UseConfigCopies = $true
+      Write-Host "Windows symlinks are unavailable; maintaining backed-up configuration copies instead."
    } finally {
       Remove-Item -LiteralPath $probeLink -Force -ErrorAction SilentlyContinue
       Remove-Item -LiteralPath $probeTarget -Recurse -Force -ErrorAction SilentlyContinue
    }
 
-   $script:SymlinkCreationAvailable = $true
+   $script:SymlinkCreationAvailable = -not $script:UseConfigCopies
+}
+
+function Test-ConfigCopyCurrent {
+   param([string]$Source, [string]$Destination)
+   if (-not (Test-Path -LiteralPath $Destination)) { return $false }
+   if (Test-Path -LiteralPath $Source -PathType Leaf) {
+      return (Test-Path -LiteralPath $Destination -PathType Leaf) -and
+         (Get-FileHash -LiteralPath $Source).Hash -eq (Get-FileHash -LiteralPath $Destination).Hash
+   }
+   if (-not (Test-Path -LiteralPath $Destination -PathType Container)) { return $false }
+   $sourceFiles = @(Get-ChildItem -LiteralPath $Source -File -Recurse)
+   $destinationFiles = @(Get-ChildItem -LiteralPath $Destination -File -Recurse)
+   if ($sourceFiles.Count -ne $destinationFiles.Count) { return $false }
+   foreach ($file in $sourceFiles) {
+      $relative = $file.FullName.Substring($Source.TrimEnd('\').Length).TrimStart('\')
+      $target = Join-Path $Destination $relative
+      if (-not (Test-Path -LiteralPath $target -PathType Leaf) -or
+         (Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash) {
+         return $false
+      }
+   }
+   return $true
 }
 
 function Set-Symlink {
@@ -86,18 +110,31 @@ function Set-Symlink {
       }
    }
 
-   Assert-SymlinkCreationAvailable
+   if ($existing -and -not $existing.LinkType -and (Test-ConfigCopyCurrent $TargetPath $LinkPath)) {
+      return
+   }
+   if (-not $script:UseConfigCopies) { Assert-SymlinkCreationAvailable }
 
    if ($existing) {
-      $stamp = Get-Date -Format "yyyyMMddHHmmss"
+      $stamp = (Get-Date -Format "yyyyMMddHHmmssfff") + "-" + [guid]::NewGuid().ToString("N").Substring(0, 8)
       $backupRoot = Join-Path $env:USERPROFILE ".backup_dotfiles\windows-$stamp"
       New-Item -ItemType Directory -Force -Path $backupRoot | Out-Null
       $backupName = ($Name -replace '[^A-Za-z0-9._-]', '-')
       $backupPath = Join-Path $backupRoot $backupName
+      $resolvedLink = [System.IO.Path]::GetFullPath($LinkPath)
+      $userRoot = [System.IO.Path]::GetFullPath($env:USERPROFILE).TrimEnd('\') + '\'
+      if (-not $resolvedLink.StartsWith($userRoot, [StringComparison]::OrdinalIgnoreCase)) {
+         throw "Refusing to move a configuration outside the Windows user profile: $resolvedLink"
+      }
       Move-Item -LiteralPath $LinkPath -Destination $backupPath -Force
       Write-Host "Backed up $Name to $backupPath"
    }
 
+   if ($script:UseConfigCopies) {
+      Copy-Item -LiteralPath $TargetPath -Destination $LinkPath -Recurse -Force
+      Write-Host "Copied $Name"
+      return
+   }
    Write-Host "Linking $Name"
    New-Item -ItemType SymbolicLink -Path $LinkPath -Target $TargetPath | Out-Null
 }
@@ -416,6 +453,10 @@ if (-not $LinuxHome) {
    }
 }
 
+if (-not $LinuxRoot) {
+   $LinuxRoot = "$LinuxHome/.dotfiles"
+}
+
 Set-Symlink "WezTerm config" (Join-Path $env:USERPROFILE ".wezterm.lua") (Normalize-WslTarget ".wezterm.lua")
 Set-Symlink "WezTerm directory" (Join-Path $env:USERPROFILE ".wezterm") (Normalize-WslTarget "wezterm")
 Set-Symlink "Neovim config" (Join-Path $env:LOCALAPPDATA "nvim") (Normalize-WslTarget "nvim")
@@ -424,6 +465,7 @@ Set-Symlink "whkd config" (Join-Path $env:USERPROFILE ".config\whkdrc") (Normali
 
 $launcherDirectory = Join-Path $env:LOCALAPPDATA "NvimWSL"
 New-Item -ItemType Directory -Force -Path $launcherDirectory | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $launcherDirectory "source-root.txt"), $LinuxRoot)
 $launcherScript = Join-Path $launcherDirectory "open-in-nvim.ps1"
 $null = Copy-FileIfChanged -Source (Join-Path $PSScriptRoot "open-in-nvim.ps1") -Destination $launcherScript
 $launcherPath = Build-NvimLauncher `
@@ -448,6 +490,11 @@ if (-not $neovide) {
 if (-not (Test-Path -LiteralPath $neovide)) {
    throw "Neovide was not found after Windows package reconciliation."
 }
+$neovideConfigDirectory = Join-Path $env:APPDATA "neovide"
+New-Item -ItemType Directory -Force -Path $neovideConfigDirectory | Out-Null
+$neovideConfig = Get-Content -LiteralPath (Normalize-WslTarget "neovide/windows-wsl.toml") -Raw
+$neovideConfig = $neovideConfig -replace '(?m)^neovim-bin = .*$', ('neovim-bin = "{0}/scripts/windows/nvim-wsl.sh"' -f $LinuxRoot)
+[System.IO.File]::WriteAllText((Join-Path $neovideConfigDirectory "config.toml"), $neovideConfig, (New-Object System.Text.UTF8Encoding($false)))
 $neovideLauncherDirectory = Join-Path $env:LOCALAPPDATA "NeovideWSL"
 New-Item -ItemType Directory -Force -Path $neovideLauncherDirectory | Out-Null
 $null = Copy-FileIfChanged `
