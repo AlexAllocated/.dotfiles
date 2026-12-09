@@ -93,10 +93,19 @@ rec {
       stylua
       uv
     ])
+    # Retain .NET 8 projects while current C# editor tooling requires .NET 10.
+    ++ lib.optional (pkgs ? dotnetCorePackages && pkgs.dotnetCorePackages ? sdk_10_0) (
+      pkgs.dotnetCorePackages.combinePackages [
+        pkgs.dotnetCorePackages.sdk_8_0
+        pkgs.dotnetCorePackages.sdk_10_0
+      ]
+    )
+    ++ lib.optional (
+      !(pkgs ? dotnetCorePackages && pkgs.dotnetCorePackages ? sdk_10_0) && pkgs ? dotnet-sdk
+    ) pkgs.dotnet-sdk
     ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux (with pkgs; [ psmisc ])
     ++ optionalPkgs pkgs [
       "docker-client"
-      "dotnet-sdk"
       "nil"
       "nix"
       "nixfmt"

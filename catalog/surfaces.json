@@ -1,4 +1,19 @@
 {
+  "nvim/lua/config/mason_fixes.lua": {
+    "source": "nvim/lua/config/mason_fixes.lua",
+    "type": "source",
+    "owner": "neovim"
+  },
+  "nvim/lua/config/mason_fixes/jdtls.lua": {
+    "source": "nvim/lua/config/mason_fixes/jdtls.lua",
+    "type": "source",
+    "owner": "neovim"
+  },
+  "nvim/lua/config/mason_fixes/omnisharp.lua": {
+    "source": "nvim/lua/config/mason_fixes/omnisharp.lua",
+    "type": "source",
+    "owner": "neovim"
+  },
   ".gitconfig": {
     "source": ".gitconfig",
     "type": "source",

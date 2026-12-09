@@ -587,7 +587,8 @@
     ],
     "startup": [],
     "effects": [
-      "Bootstrap Lazy at its reviewed commit; preserve reviewed plugin locks during startup and restore. Only explicit candidate preparation may rewrite pins, and restore verifies installed plugin Git HEADs against the selected lock."
+      "Bootstrap Lazy at its reviewed commit; preserve reviewed plugin locks during startup and restore. Only explicit candidate preparation may rewrite pins, and restore verifies installed plugin Git HEADs against the selected lock.",
+      "Version-scoped Mason compatibility recipes use official Java and C# artifacts; combined Nix .NET SDKs retain older projects and support current language tooling."
     ],
     "state_locations": [
       "~/.local/share/nvim",

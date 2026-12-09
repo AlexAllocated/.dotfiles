@@ -1,5 +1,33 @@
 [
   {
+    "id": "mason-official-artifact-compatibility",
+    "owner": "neovim",
+    "kind": "local",
+    "source": "nvim/lua/config/mason_fixes.lua",
+    "reason": "Use official artifacts for two broken Mason downloads.",
+    "classification": "supported",
+    "review_state": "required",
+    "enabled": "Matching reviewed package versions only",
+    "evidence": "Native installation validation pending",
+    "review_surfaces": [],
+    "source_paths": [
+      "nvim/lua/config/mason_fixes.lua",
+      "nvim/lua/config/mason_fixes/jdtls.lua",
+      "nvim/lua/config/mason_fixes/omnisharp.lua",
+      "nvim/lua/plugins/mason.lua"
+    ],
+    "upstream": {
+      "url": "https://github.com/mason-org/mason-registry",
+      "tracking": "manual",
+      "issue": null
+    },
+    "removal": {
+      "target": "A working upstream registry",
+      "regression": "Restore all tools without local recipes and start both language servers.",
+      "requires_live": true
+    }
+  },
+  {
     "id": "patch-alvr-linux-stripped-compositor-pose-scan",
     "owner": "vr-integration",
     "kind": "local",
